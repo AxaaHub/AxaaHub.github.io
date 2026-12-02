@@ -50,6 +50,10 @@
             --header-btn-text: #374151;
             --selection-bg: #b3d4fc;
             --selection-text: inherit;
+            --line-number-color: #94a3b8;
+            --error-text: #dc2626;
+            --error-line-bg: rgba(239, 68, 68, 0.1);
+            --error-mark-bg: rgba(239, 68, 68, 0.3);
         }
 
         @media (prefers-color-scheme: dark) {
@@ -94,6 +98,10 @@
                 --header-btn-text: #cccccc;
                 --selection-bg: rgba(255, 255, 255, 0.2);
                 --selection-text: inherit;
+                --line-number-color: #64748b;
+                --error-text: #f87171;
+                --error-line-bg: rgba(248, 113, 113, 0.14);
+                --error-mark-bg: rgba(248, 113, 113, 0.4);
             }
         }
 
@@ -138,6 +146,10 @@
             --header-btn-text: #374151;
             --selection-bg: #b3d4fc;
             --selection-text: inherit;
+            --line-number-color: #94a3b8;
+            --error-text: #dc2626;
+            --error-line-bg: rgba(239, 68, 68, 0.1);
+            --error-mark-bg: rgba(239, 68, 68, 0.3);
         }
 
         html.dark {
@@ -181,6 +193,10 @@
             --header-btn-text: #cccccc;
             --selection-bg: rgba(255, 255, 255, 0.2);
             --selection-text: inherit;
+            --line-number-color: #64748b;
+            --error-text: #f87171;
+            --error-line-bg: rgba(248, 113, 113, 0.14);
+            --error-mark-bg: rgba(248, 113, 113, 0.4);
         }
 
         * {
@@ -361,6 +377,7 @@
         }
 
         body.layout-vertical textarea,
+        body.layout-vertical .input-editor,
         body.layout-vertical .output-wrapper {
             min-height: 80px;
         }
@@ -515,8 +532,103 @@
             border-color: var(--btn-primary-bg);
         }
 
-        #input {
+        /* 输入框：背后叠一层镜像层画行号和错误标记。两层的盒子、字体、换行规则必须完全一致，折行位置才能对齐 */
+        .input-editor {
+            position: relative;
+            flex: 1;
+            min-height: 0;
+            border-radius: 0 0 8px 8px;
             background: var(--bg-input);
+            --input-ln-width: calc(var(--input-ln-digits, 2) * 1ch + 22px);
+        }
+
+        #input,
+        .input-backdrop {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            padding: 12px 12px 12px var(--input-ln-width);
+            font-family: 'Monaco', 'Menlo', 'Ubuntu Mono', monospace;
+            font-size: 13px;
+            font-weight: 400;
+            font-style: normal;
+            line-height: 21px;
+            letter-spacing: normal;
+            word-spacing: normal;
+            text-indent: 0;
+            text-transform: none;
+            white-space: pre-wrap;
+            overflow-wrap: break-word;
+            word-break: normal;
+        }
+
+        #input {
+            z-index: 1;
+            background: transparent;
+        }
+
+        .input-backdrop {
+            z-index: 0;
+            overflow: hidden;
+            border: 1px solid transparent;
+            border-radius: 0 0 8px 8px;
+            color: transparent;
+            pointer-events: none;
+            user-select: none;
+            -webkit-user-select: none;
+            /* 滚动位置由脚本跟随输入框设置，不需要滚动锚定；开着的话大文本滚动后每次重排都要从头遍历行找锚点 */
+            overflow-anchor: none;
+            /* 行号栏与正文之间的分隔线 */
+            background: linear-gradient(var(--border-color), var(--border-color)) no-repeat calc(var(--input-ln-width) - 8px) 0 / 1px 100%;
+        }
+
+        /* 留出余量，保证镜像层总能和输入框滚到同一位置 */
+        .input-backdrop::after {
+            content: '';
+            display: block;
+            height: 100px;
+        }
+
+        .bd-line {
+            min-height: 21px;
+        }
+
+        .bd-line.is-error {
+            background: var(--error-line-bg);
+        }
+
+        /* 行号只为可见范围附近的行生成，按对应行的位置绝对定位，大文本增删行时不用重排全部行号 */
+        .bd-numbers {
+            position: absolute;
+            top: 0;
+            left: 0;
+        }
+
+        .bd-num {
+            position: absolute;
+            left: 0;
+            width: var(--input-ln-width);
+            padding-right: 14px;
+            text-align: right;
+            white-space: nowrap;
+            color: var(--line-number-color);
+        }
+
+        /* 行号只变色不加粗：等宽字体缺粗体时浏览器会合成粗体，有的浏览器（如 Firefox）会因此加宽字符，行号就对不齐了 */
+        .bd-num.is-error {
+            color: var(--error-text);
+        }
+
+        /* 出错处：输入框镜像层和报错面板共用 */
+        .err-mark {
+            background: var(--error-mark-bg);
+            border-radius: 2px;
+            text-decoration: underline;
+            text-decoration-color: var(--error-text);
+            text-decoration-thickness: 2px;
+            text-underline-offset: 3px;
         }
 
         .output-wrapper {
@@ -555,6 +667,10 @@
             opacity: 0;
             transition: all 0.3s ease;
             box-shadow: 0 1px 3px rgba(0, 0, 0, 0.1);
+            /* 带位置的报错文字较长，按视口宽度换行 */
+            width: max-content;
+            max-width: calc(100vw - 40px);
+            overflow-wrap: break-word;
         }
 
         .toast.show {
@@ -640,6 +756,120 @@
             word-break: break-all;
             overflow-wrap: break-word;
             max-width: 100%;
+        }
+
+        /* 结果区行号：每行开头一个不占宽度的标记，靠负外边距挪进左侧行号栏 */
+        .CodeContainer.has-ln {
+            --ln-width: calc(var(--ln-digits, 2) * 1ch + 22px);
+            padding-left: var(--ln-width);
+            background: linear-gradient(var(--border-color), var(--border-color)) no-repeat calc(var(--ln-width) - 8px) 0 / 1px 100%;
+        }
+
+        .CodeContainer .ln {
+            display: inline-block;
+            box-sizing: border-box;
+            width: var(--ln-width);
+            margin-left: calc(-1 * var(--ln-width));
+            padding-right: 14px;
+            text-align: right;
+            color: var(--line-number-color);
+            font-weight: normal;
+            user-select: none;
+            -webkit-user-select: none;
+        }
+
+        .CodeContainer .ln::before {
+            content: attr(data-n);
+        }
+
+        /* 格式化出错时结果区显示的报错 */
+        .json-error {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+            font-size: 14px;
+            line-height: 1.6;
+            color: var(--text-primary);
+        }
+
+        .json-error-head {
+            display: flex;
+            align-items: center;
+            flex-wrap: wrap;
+            gap: 4px 10px;
+        }
+
+        .json-error-title {
+            color: var(--error-text);
+            font-weight: 600;
+        }
+
+        .json-error-pos {
+            color: var(--text-secondary);
+            font-size: 13px;
+        }
+
+        .json-error-head .small-btn {
+            margin-left: auto;
+        }
+
+        .json-error-msg {
+            margin: 6px 0 10px;
+            overflow-wrap: break-word;
+        }
+
+        /* 片段不折行，放不下时横向滚动：^ 单独占一行，出错行一折行就对不准；grid 让各行一样宽，滚动时底色不断 */
+        .json-error-snippet {
+            display: grid;
+            overflow-x: auto;
+            font-family: 'Monaco', 'Menlo', 'Ubuntu Mono', monospace;
+            font-size: 13px;
+            line-height: 21px;
+            padding: 6px 0;
+            border: 1px solid var(--border-color);
+            border-radius: 6px;
+            background: var(--bg-primary);
+        }
+
+        .je-row {
+            display: flex;
+        }
+
+        .je-row.is-error {
+            background: var(--error-line-bg);
+        }
+
+        .je-ln {
+            flex: 0 0 auto;
+            width: calc(var(--je-digits, 2) * 1ch + 22px);
+            padding-right: 12px;
+            text-align: right;
+            color: var(--line-number-color);
+            user-select: none;
+            -webkit-user-select: none;
+        }
+
+        .je-row.is-error .je-ln {
+            color: var(--error-text);
+        }
+
+        .je-code {
+            flex: 1 0 auto;
+            padding-right: 12px;
+            white-space: pre;
+        }
+
+        .je-caret-row {
+            user-select: none;
+            -webkit-user-select: none;
+        }
+
+        /* 只给 ^ 本身加粗：垫在前面的文字一旦加粗，在合成粗体会加宽字符的浏览器里就和出错行对不准了 */
+        .je-caret {
+            color: var(--error-text);
+            font-weight: bold;
+        }
+
+        .je-pad {
+            visibility: hidden;
         }
 
         .ObjectBrace {
@@ -832,7 +1062,11 @@
                         <button class="small-btn" id="btnClearInput" onclick="clearInput()">清空</button>
                     </div>
                 </div>
-                <textarea id="input" placeholder="在此粘贴需要格式化的 JSON..." oninput="updateInputInfo()"></textarea>
+                <div class="input-editor" id="inputEditor">
+                    <!-- 镜像层按 pre-wrap 排版，标签之间留空白会被当成文字排出额外的行，所以写在同一行；inert 让浏览器的页内查找跳过这份透明的副本 -->
+                    <div class="input-backdrop" id="inputBackdrop" aria-hidden="true" inert><div id="inputBackdropRows"></div><div class="bd-numbers" id="inputLineNumbers"></div></div>
+                    <textarea id="input" placeholder="在此粘贴需要格式化的 JSON..." oninput="updateInputInfo()"></textarea>
+                </div>
             </div>
 
             <!-- 水平拖拽条 -->
@@ -916,6 +1150,411 @@
                 }
             }
 
+            // ==== JSON 错误定位（纯函数，json.error.test.js 单独加载这一段） ====
+            // 浏览器原生报错的位置信息不可靠（Safari 完全没有），这里自己扫描一遍找出第一个错误
+
+            // JSON 只允许空格、Tab、换行、回车四种空白
+            function isJSONSpace(c) {
+                return c === ' ' || c === '\t' || c === '\n' || c === '\r';
+            }
+
+            // 看不见或容易混淆的空白、控制字符：JSON 不认，肉眼又看不出来
+            function isInvisibleChar(c) {
+                const code = c.charCodeAt(0);
+                return code < 0x20 || (code >= 0x7f && code <= 0xa0) || code === 0xad || code === 0x1680 ||
+                    (code >= 0x2000 && code <= 0x200f) || code === 0x2028 || code === 0x2029 ||
+                    code === 0x202f || code === 0x205f || code === 0x2060 || code === 0x3000 || code === 0xfeff;
+            }
+
+            // 误用的中文（全角）标点，以及应该换成的英文标点
+            const FULL_WIDTH_PUNCTUATION = {
+                '“': '"', '”': '"', '‘': '"', '’': '"',
+                '，': ',', '：': ':',
+                '｛': '{', '｝': '}', '［': '[', '］': ']', '【': '[', '】': ']'
+            };
+
+            function isFullWidthPunctuation(c) {
+                return Object.prototype.hasOwnProperty.call(FULL_WIDTH_PUNCTUATION, c);
+            }
+
+            // 数字、字面量、裸 key 这类“词”的组成字符
+            function isWordChar(c) {
+                if (c.charCodeAt(0) < 0x80) {
+                    return /[A-Za-z0-9_$+\-.]/.test(c);
+                }
+                return !isFullWidthPunctuation(c) && !isInvisibleChar(c);
+            }
+
+            const JSON_NUMBER_RE = /^-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?$/;
+
+            function codePointLabel(c) {
+                return 'U+' + c.charCodeAt(0).toString(16).toUpperCase().padStart(4, '0');
+            }
+
+            // 从引号到同一行内配对引号的长度，找不到就算到行尾
+            function quotedLength(text, start) {
+                const quote = text[start];
+                let i = start + 1;
+                while (i < text.length && text[i] !== '\n' && text[i] !== '\r') {
+                    if (text[i] === '\\') {
+                        i += 2;
+                        continue;
+                    }
+                    if (text[i] === quote) {
+                        return i + 1 - start;
+                    }
+                    i++;
+                }
+                return Math.min(i, text.length) - start;
+            }
+
+            // 出错处 token 的长度，用于标记范围
+            function tokenLength(text, start) {
+                const c = text[start];
+                if (c === '"' || c === "'") {
+                    return quotedLength(text, start);
+                }
+                if (!isWordChar(c)) {
+                    return 1;
+                }
+                let i = start + 1;
+                while (i < text.length && isWordChar(text[i])) {
+                    i++;
+                }
+                return i - start;
+            }
+
+            // 能否作为数组的下一项：字符串、对象、数组，或合法的数字、true、false、null
+            // 对象里能接在值后面的只有下一个 key（字符串），不用这个判断
+            function startsArrayItem(text, start) {
+                const c = text[start];
+                if (c === '"' || c === '{' || c === '[') {
+                    return true;
+                }
+                if (!isWordChar(c)) {
+                    return false;
+                }
+                const token = text.slice(start, start + tokenLength(text, start));
+                return JSON_NUMBER_RE.test(token) || token === 'true' || token === 'false' || token === 'null';
+            }
+
+            function commentLength(text, start) {
+                if (text[start + 1] === '/') {
+                    let i = start + 2;
+                    while (i < text.length && text[i] !== '\n' && text[i] !== '\r') {
+                        i++;
+                    }
+                    return i - start;
+                }
+                const end = text.indexOf('*/', start + 2);
+                return (end === -1 ? text.length : end + 2) - start;
+            }
+
+            // related：与错误相关的另一个位置（如对应的左括号、上一个值的末尾），没有时为 -1
+            function jsonError(pos, len, key, args, related) {
+                return { pos, len: Math.max(1, len || 1), key, args: args || {}, related: related === undefined ? -1 : related };
+            }
+
+            // 扫描从 start 开始的字符串，返回 { end } 或 { error }
+            function scanJSONString(text, start) {
+                let i = start + 1;
+                while (i < text.length) {
+                    const code = text.charCodeAt(i);
+                    if (code === 0x22) {
+                        return { end: i + 1 };
+                    }
+                    if (code === 0x5c) {
+                        const next = text[i + 1];
+                        if (next === undefined) {
+                            break;
+                        }
+                        if ('"\\/bfnrt'.indexOf(next) !== -1) {
+                            i += 2;
+                            continue;
+                        }
+                        if (next === 'u') {
+                            let hex = 0;
+                            while (hex < 4 && /[0-9a-fA-F]/.test(text[i + 2 + hex] || '')) {
+                                hex++;
+                            }
+                            if (hex === 4) {
+                                i += 6;
+                                continue;
+                            }
+                            return { error: jsonError(i, 2 + hex, 'errBadUnicodeEscape') };
+                        }
+                        const printable = next >= ' ';
+                        return { error: jsonError(i, printable ? 2 : 1, 'errBadEscape', { token: '\\' + (printable ? next : '') }) };
+                    }
+                    if (code < 0x20) {
+                        // 字符串里直接换行：多半是漏了右引号，从左引号标到行尾
+                        if (code === 0x0a || code === 0x0d) {
+                            return { error: jsonError(start, i - start, 'errUnterminatedString') };
+                        }
+                        return { error: jsonError(i, 1, 'errStringControl', { code: codePointLabel(text[i]) }) };
+                    }
+                    i++;
+                }
+                return { error: jsonError(start, text.length - start, 'errUnterminatedString') };
+            }
+
+            // 找出 JSON 文本里的第一个错误；没有错误时返回 null
+            // 只在 JSON.parse 已经失败后调用，判断对错的规则与 JSON.parse 一致（由 json.error.test.js 对照验证）
+            function locateJSONError(text) {
+                const stack = [];
+                let i = 0;
+                // top：顶层值；arrFirst / arrNext：[ 或数组逗号之后；objFirst / objNext：{ 或对象逗号之后
+                // colon：key 之后；propValue：冒号之后；after：一个值结束之后
+                let state = 'top';
+                let lastComma = -1;
+
+                const closerOf = open => (open === '{' ? '}' : ']');
+                const valueDone = end => {
+                    i = end;
+                    state = 'after';
+                };
+
+                for (;;) {
+                    while (i < text.length && isJSONSpace(text[i])) {
+                        i++;
+                    }
+
+                    if (i >= text.length) {
+                        if (stack.length) {
+                            const openPos = stack[stack.length - 1];
+                            const open = text[openPos];
+                            return jsonError(openPos, 1, stack.length > 1 ? 'errUnclosedMany' : 'errUnclosed', { open, close: closerOf(open), count: stack.length });
+                        }
+                        return state === 'after' ? null : jsonError(Math.max(0, text.length - 1), 1, 'errUnexpectedEnd');
+                    }
+
+                    const c = text[i];
+                    if (c === '/' && (text[i + 1] === '/' || text[i + 1] === '*')) {
+                        return jsonError(i, commentLength(text, i), 'errComment');
+                    }
+                    if (isFullWidthPunctuation(c)) {
+                        return jsonError(i, 1, 'errFullWidth', { ch: c, ascii: FULL_WIDTH_PUNCTUATION[c] });
+                    }
+                    if (isInvisibleChar(c)) {
+                        return jsonError(i, 1, 'errInvisibleChar', { code: codePointLabel(c) });
+                    }
+
+                    if (state === 'after') {
+                        if (!stack.length) {
+                            return jsonError(i, tokenLength(text, i), 'errExtraContent');
+                        }
+                        const openPos = stack[stack.length - 1];
+                        const open = text[openPos];
+                        if (c === ',') {
+                            lastComma = i;
+                            state = open === '{' ? 'objNext' : 'arrNext';
+                            i++;
+                        } else if (c === closerOf(open)) {
+                            stack.pop();
+                            valueDone(i + 1);
+                        } else if (c === '}' || c === ']') {
+                            return jsonError(i, 1, 'errMismatched', { open, close: closerOf(open) }, openPos);
+                        } else if (c === '"' || (open === '[' && startsArrayItem(text, i))) {
+                            return jsonError(i, tokenLength(text, i), 'errMissingComma');
+                        } else {
+                            // 接不成新的一项（如字符串里的引号没转义），不断定是缺逗号
+                            return jsonError(i, tokenLength(text, i), 'errExpectedCommaOrClose', { close: closerOf(open) });
+                        }
+                        continue;
+                    }
+
+                    if (state === 'colon') {
+                        if (c !== ':') {
+                            return jsonError(i, tokenLength(text, i), 'errExpectedColon');
+                        }
+                        state = 'propValue';
+                        i++;
+                        continue;
+                    }
+
+                    if (state === 'objFirst' || state === 'objNext') {
+                        if (c === '"') {
+                            const result = scanJSONString(text, i);
+                            if (result.error) {
+                                return result.error;
+                            }
+                            i = result.end;
+                            state = 'colon';
+                        } else if (c === '}' && state === 'objFirst') {
+                            stack.pop();
+                            valueDone(i + 1);
+                        } else if ((c === '}' || c === ']') && state === 'objNext') {
+                            return jsonError(lastComma, 1, 'errTrailingComma');
+                        } else if (c === ']') {
+                            return jsonError(i, 1, 'errMismatched', { open: '{', close: '}' }, stack[stack.length - 1]);
+                        } else if (c === "'") {
+                            return jsonError(i, quotedLength(text, i), 'errSingleQuote');
+                        } else if (isWordChar(c)) {
+                            const len = tokenLength(text, i);
+                            return jsonError(i, len, 'errUnquotedKey', { token: text.slice(i, i + len) });
+                        } else {
+                            return jsonError(i, 1, 'errExpectedKey');
+                        }
+                        continue;
+                    }
+
+                    // 其余状态都在等一个值
+                    if (c === '{' || c === '[') {
+                        stack.push(i);
+                        state = c === '{' ? 'objFirst' : 'arrFirst';
+                        i++;
+                    } else if (c === '"') {
+                        const result = scanJSONString(text, i);
+                        if (result.error) {
+                            return result.error;
+                        }
+                        valueDone(result.end);
+                    } else if (c === ']' && state === 'arrFirst') {
+                        stack.pop();
+                        valueDone(i + 1);
+                    } else if ((c === ']' || c === '}') && state === 'arrNext') {
+                        return jsonError(lastComma, 1, 'errTrailingComma');
+                    } else if (c === '}' && state === 'arrFirst') {
+                        return jsonError(i, 1, 'errMismatched', { open: '[', close: ']' }, stack[stack.length - 1]);
+                    } else if ((c === '}' || c === ']' || c === ',') && state !== 'top') {
+                        return jsonError(i, 1, 'errMissingValue');
+                    } else if (c === "'") {
+                        return jsonError(i, quotedLength(text, i), 'errSingleQuote');
+                    } else if (isWordChar(c)) {
+                        const len = tokenLength(text, i);
+                        const token = text.slice(i, i + len);
+                        if (/^[-+.\d]/.test(token)) {
+                            if (!JSON_NUMBER_RE.test(token)) {
+                                return jsonError(i, len, 'errInvalidNumber', { token });
+                            }
+                        } else if (token !== 'true' && token !== 'false' && token !== 'null') {
+                            return jsonError(i, len, 'errInvalidLiteral', { token });
+                        }
+                        valueDone(i + len);
+                    } else {
+                        return jsonError(i, 1, 'errUnexpectedChar', { ch: c });
+                    }
+                }
+            }
+
+            // 位置换算成行号、列号（列按字符算，中文、emoji 都算 1 列）
+            function lineColumnAt(text, pos) {
+                let line = 1;
+                let lineStart = 0;
+                let next = text.indexOf('\n');
+                while (next !== -1 && next < pos) {
+                    line++;
+                    lineStart = next + 1;
+                    next = text.indexOf('\n', lineStart);
+                }
+                let col = 1;
+                for (let k = lineStart; k < pos; k++) {
+                    const code = text.charCodeAt(k);
+                    // 代理对的后半不再计数
+                    if (code >= 0xdc00 && code <= 0xdfff && k > lineStart) {
+                        const prev = text.charCodeAt(k - 1);
+                        if (prev >= 0xd800 && prev <= 0xdbff) {
+                            continue;
+                        }
+                    }
+                    col++;
+                }
+                return { line, col, lineStart };
+            }
+
+            // 分析输入框原文：与格式化时一样先 trim 再定位，然后把位置换算回原文
+            // 返回 null 表示没找到错误；start / end 是原文里的标记范围（不跨行）
+            function analyzeJSONError(raw) {
+                const found = locateJSONError(raw.trim());
+                if (!found) {
+                    return null;
+                }
+                const offset = raw.length - raw.trimStart().length;
+                const start = offset + found.pos;
+                const where = lineColumnAt(raw, start);
+                const lineEnd = raw.indexOf('\n', start);
+                const end = Math.max(start + 1, Math.min(start + found.len, lineEnd === -1 ? raw.length : lineEnd));
+
+                const args = Object.assign({}, found.args);
+                const key = found.key;
+                if (found.related >= 0) {
+                    const related = lineColumnAt(raw, offset + found.related);
+                    args.line = related.line;
+                    args.col = related.col;
+                }
+                if (typeof args.token === 'string' && args.token.length > 40) {
+                    args.token = args.token.slice(0, 40) + '…';
+                }
+                return { start, end, line: where.line, col: where.col, lineStart: where.lineStart, key, args };
+            }
+
+            function fillTemplate(template, args) {
+                return template.replace(/\{(\w+)\}/g, (match, name) => (args[name] !== undefined ? String(args[name]) : match));
+            }
+
+            function formatJSONErrorMessage(info) {
+                return fillTemplate(getText(info.key), info.args);
+            }
+
+            const SNIPPET_MAX_CHARS = 120;
+
+            // 截断位置不要落在代理对中间
+            function safeCut(text, pos) {
+                const code = text.charCodeAt(pos);
+                return code >= 0xdc00 && code <= 0xdfff && pos > 0 ? pos - 1 : pos;
+            }
+
+            // 报错面板里的代码片段：出错行前后各两行，出错处标红，下一行用 ^ 指出
+            function buildErrorSnippetHTML(raw, info) {
+                const lines = raw.split('\n');
+                const errorIndex = info.line - 1;
+                const first = Math.max(0, errorIndex - 2);
+                const last = Math.min(lines.length - 1, errorIndex + 2);
+                const digits = Math.max(2, String(last + 1).length);
+                let html = `<div class="json-error-snippet" style="--je-digits:${digits}">`;
+
+                for (let k = first; k <= last; k++) {
+                    const text = lines[k];
+                    if (k !== errorIndex) {
+                        const shown = text.length > SNIPPET_MAX_CHARS ? text.slice(0, safeCut(text, SNIPPET_MAX_CHARS)) + '…' : text;
+                        html += `<div class="je-row"><span class="je-ln">${k + 1}</span><span class="je-code">${escapeHtml(shown)}</span></div>`;
+                        continue;
+                    }
+
+                    const markStart = info.start - info.lineStart;
+                    const markEnd = info.end - info.lineStart;
+                    // 长行只截取出错处附近
+                    let from = 0;
+                    let to = text.length;
+                    if (text.length > SNIPPET_MAX_CHARS) {
+                        from = safeCut(text, Math.max(0, markStart - 50));
+                        to = safeCut(text, Math.min(text.length, from + SNIPPET_MAX_CHARS));
+                    }
+                    const head = (from > 0 ? '…' : '') + text.slice(from, markStart);
+                    const mark = text.slice(markStart, Math.min(markEnd, to));
+                    const tail = text.slice(Math.min(markEnd, to), to) + (to < text.length ? '…' : '');
+                    html += `<div class="je-row is-error"><span class="je-ln">${k + 1}</span><span class="je-code">${escapeHtml(head)}<span class="err-mark">${escapeHtml(mark)}</span>${escapeHtml(tail)}</span></div>`;
+                    // 用同样的文字垫在 ^ 前面（不可见），中文、Tab 宽度不同也能对准
+                    html += `<div class="je-row je-caret-row" aria-hidden="true"><span class="je-ln"></span><span class="je-code"><span class="je-pad">${escapeHtml(head)}</span><span class="je-caret">^</span></span></div>`;
+                }
+                return html + '</div>';
+            }
+
+            function buildJSONErrorPanelHTML(raw, info) {
+                const position = fillTemplate(getText('errorPosition'), { line: info.line, col: info.col });
+                return '<div class="json-error">' +
+                    '<div class="json-error-head">' +
+                    `<span class="json-error-title">${escapeHtml(getText('errorPanelTitle'))}</span>` +
+                    `<span class="json-error-pos">${escapeHtml(position)}</span>` +
+                    `<button class="small-btn" onclick="jumpToJSONError()">${escapeHtml(getText('errorJumpBtn'))}</button>` +
+                    '</div>' +
+                    `<div class="json-error-msg">${escapeHtml(formatJSONErrorMessage(info))}</div>` +
+                    buildErrorSnippetHTML(raw, info) +
+                    '</div>';
+            }
+
+            // ==== JSON 错误定位结束 ====
+
             // 在兄弟节点中按类名向后查找，避免插入 count-badge 后破坏遍历
             function nextSiblingByClass(el, cls) {
                 let n = el.nextElementSibling;
@@ -923,6 +1562,30 @@
                     n = n.nextElementSibling;
                 }
                 return n;
+            }
+
+            // 结果区行号：每行开头放一个空标记，数字由 CSS 显示，不进入复制内容和字符统计
+            // 编号在渲染时固定，收起时被隐藏的行号跟着隐藏，行号会跳号
+            let outputLineCount = 0;
+
+            function lineMarker(n) {
+                return `<span class="ln" data-n="${n}"></span>`;
+            }
+
+            function nextLine() {
+                outputLineCount++;
+                return '\n' + lineMarker(outputLineCount);
+            }
+
+            function wrapCodeHTML(body, lineCount) {
+                const digits = Math.max(2, String(lineCount).length);
+                return `<pre class="CodeContainer has-ln" style="--ln-digits:${digits}">${lineMarker(1)}${body}</pre>`;
+            }
+
+            function renderFormattedHTML(value) {
+                outputLineCount = 1;
+                const body = processValue(value, 0, false);
+                return wrapCodeHTML(body, outputLineCount);
             }
 
             function processValue(value, indent, addComma) {
@@ -973,10 +1636,10 @@
 
                 for (let i = 0; i < arr.length; i++) {
                     const isLast = i === arr.length - 1;
-                    html += `\n${innerTabs}${processValue(arr[i], indent + 1, !isLast)}`;
+                    html += `${nextLine()}${innerTabs}${processValue(arr[i], indent + 1, !isLast)}`;
                 }
 
-                html += `\n${tabs}</span><span class="ellipsis">...</span><span class="ArrayBrace">]</span>${comma}`;
+                html += `${nextLine()}${tabs}</span><span class="ellipsis">...</span><span class="ArrayBrace">]</span>${comma}`;
 
                 return html;
             }
@@ -995,16 +1658,17 @@
                 for (let i = 0; i < keys.length; i++) {
                     const key = keys[i];
                     const isLast = i === keys.length - 1;
-                    html += `\n${innerTabs}<span class="PropertyName">"${escapeHtml(key)}"</span>: ${processValue(obj[key], indent + 1, !isLast)}`;
+                    html += `${nextLine()}${innerTabs}<span class="PropertyName">${escapeHtml(JSON.stringify(key))}</span>: ${processValue(obj[key], indent + 1, !isLast)}`;
                 }
 
-                html += `\n${tabs}</span><span class="ellipsis">...</span><span class="ObjectBrace">}</span>${comma}`;
+                html += `${nextLine()}${tabs}</span><span class="ellipsis">...</span><span class="ObjectBrace">}</span>${comma}`;
 
                 return html;
             }
 
             function formatJSON() {
-                const input = document.getElementById('input').value.trim();
+                const rawInput = document.getElementById('input').value;
+                const input = rawInput.trim();
                 const output = document.getElementById('output');
 
                 if (!input) {
@@ -1012,17 +1676,18 @@
                     return;
                 }
 
+                clearJSONError();
                 try {
                     getIndent();
                     currentJSON = parseJSONInput(input);
-                    const html = `<pre class="CodeContainer">${processValue(currentJSON, 0, false)}</pre>`;
-                    output.innerHTML = html;
+                    output.innerHTML = renderFormattedHTML(currentJSON);
                     updateToggleButton();
                     updateOutputInfo();
                 } catch (e) {
                     output.innerHTML = '';
                     currentJSON = null;
-                    showToast(getText('toastJsonError') + e.message, 'error');
+                    // 传原文而不是 trim 后的文本，行列才能对上输入框
+                    reportJSONError(rawInput, e, 'panel');
                     updateOutputInfo();
                     updateToggleButton();
                 }
@@ -1032,7 +1697,7 @@
                 if (!currentJSON) return;
                 getIndent();
                 const output = document.getElementById('output');
-                output.innerHTML = `<pre class="CodeContainer">${processValue(currentJSON, 0, false)}</pre>`;
+                output.innerHTML = renderFormattedHTML(currentJSON);
                 updateToggleButton();
                 updateOutputInfo();
             }
@@ -1168,7 +1833,8 @@
             }
 
             function compressJSON() {
-                const input = document.getElementById('input').value.trim();
+                const rawInput = document.getElementById('input').value;
+                const input = rawInput.trim();
                 const output = document.getElementById('output');
 
                 if (!input) {
@@ -1176,23 +1842,25 @@
                     return;
                 }
 
+                clearJSONError();
                 try {
                     const parsed = parseJSONInput(input);
                     const compressed = JSON.stringify(parsed);
-                    output.innerHTML = `<pre class="CodeContainer">${escapeHtml(compressed)}</pre>`;
+                    output.innerHTML = wrapCodeHTML(escapeHtml(compressed), 1);
                     showToast(getText('toastCompressSuccess') + (input.length - compressed.length) + getText('toastCompressChars'), 'success');
                     updateOutputInfo();
                     updateToggleButton();
                 } catch (e) {
                     output.innerHTML = '';
-                    showToast(getText('toastJsonError') + e.message, 'error');
+                    reportJSONError(rawInput, e, 'panel');
                     updateOutputInfo();
                     updateToggleButton();
                 }
             }
 
             function validateJSON() {
-                const input = document.getElementById('input').value.trim();
+                const rawInput = document.getElementById('input').value;
+                const input = rawInput.trim();
 
                 if (!input) {
                     showToast(getText('toastInputEmpty'), 'error');
@@ -1201,14 +1869,17 @@
 
                 try {
                     parseJSONInput(input);
+                    clearJSONError();
                     showToast(getText('toastJsonValid'), 'success');
                 } catch (e) {
-                    showToast(getText('toastJsonError') + e.message, 'error');
+                    // 验证不改动结果区，只提示并标记输入框
+                    reportJSONError(rawInput, e, 'inline');
                 }
             }
 
             function clearAll() {
                 document.getElementById('input').value = '';
+                refreshInputEditor();
                 document.getElementById('output').innerHTML = '';
                 currentJSON = null;
                 updateInputInfo();
@@ -1220,6 +1891,10 @@
                 if (!output.innerHTML) {
                     showToast(getText('toastClearEmpty'), 'error');
                     return;
+                }
+                // 结果区是报错面板时，连同输入框里的标记一起清掉；清掉的是普通结果时，保留「验证」留下的标记
+                if (output.querySelector('.json-error')) {
+                    clearJSONError();
                 }
                 output.innerHTML = '';
                 currentJSON = null;
@@ -1252,13 +1927,15 @@
                     return;
                 }
                 input.value = '';
+                refreshInputEditor();
                 updateInputInfo();
                 showToast(getText('toastClearSuccess'), 'success');
             }
 
             function copyOutput() {
                 const output = document.getElementById('output');
-                if (!output.textContent) {
+                // 结果区显示的是报错时，按没有结果处理
+                if (!output.querySelector('.CodeContainer')) {
                     showToast(getText('toastCopyEmpty'), 'error');
                     return;
                 }
@@ -1318,7 +1995,8 @@
 
             function updateOutputInfo() {
                 const output = document.getElementById('output');
-                if (!output.textContent) {
+                // 结果区显示的是报错时，按没有结果处理
+                if (!output.querySelector('.CodeContainer')) {
                     document.getElementById('outputInfo').textContent = '0' + getText('labelChars');
                     return;
                 }
@@ -1383,6 +2061,304 @@
                 }, 0);
             });
 
+            // ==== 输入框行号与错误标记 ====
+            // 输入框背后的镜像层逐行渲染同样的文字（文字透明），用来定位每一行折行后的位置；
+            // 错误标记画在镜像层的行上，行号只为可见范围内的行生成，按对应行的位置绝对定位
+
+            const inputBackdrop = document.getElementById('inputBackdrop');
+            const inputRows = document.getElementById('inputBackdropRows');
+            const inputLineNumbers = document.getElementById('inputLineNumbers');
+            // iOS 的输入框左右各有 3px 去不掉的内边距，镜像层要跟着补上
+            const IS_IOS = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+            const IOS_TEXTAREA_INSET = IS_IOS ? 3 : 0;
+            // 超过这个长度时，镜像层改为停顿后再刷新，避免大文本逐字卡顿
+            const LARGE_INPUT_CHARS = 200000;
+
+            let backdropLines = [];
+            let backdropFrame = 0;
+            let backdropTimer = 0;
+            let inputLineDigits = 0;
+            let nativeScrollbarWidth = 0;
+            let inputBorderWidth = 0;
+            let inputErrorLine = -1;
+            // 当前展示中的错误：{ info, showPanel }
+            let activeJSONError = null;
+
+            function measureScrollbarWidth() {
+                const probe = document.createElement('div');
+                probe.style.cssText = 'position:absolute;top:-9999px;left:-9999px;width:100px;height:100px;overflow:scroll;';
+                document.body.appendChild(probe);
+                nativeScrollbarWidth = probe.offsetWidth - probe.clientWidth;
+                probe.remove();
+            }
+
+            // 镜像层的内容宽度必须与输入框一致：输入框出现（非悬浮式）竖向滚动条时，镜像层右侧同样让出滚动条宽度
+            function syncBackdropBox() {
+                const input = document.getElementById('input');
+                if (!inputBorderWidth) {
+                    const style = getComputedStyle(input);
+                    inputBorderWidth = parseFloat(style.borderLeftWidth) + parseFloat(style.borderRightWidth);
+                }
+                // offsetWidth、clientWidth 都是取整值，按一半宽度判断有没有滚动条，避免小数误差
+                const gap = input.offsetWidth - input.clientWidth - inputBorderWidth;
+                const scrollbar = nativeScrollbarWidth > 0 && gap > nativeScrollbarWidth / 2 ? nativeScrollbarWidth : 0;
+                inputBackdrop.style.paddingRight = (12 + scrollbar + IOS_TEXTAREA_INSET) + 'px';
+                syncBackdropScroll();
+            }
+
+            // 镜像层跟上输入框的滚动位置，并重画可见范围的行号
+            function syncBackdropScroll() {
+                inputBackdrop.scrollTop = document.getElementById('input').scrollTop;
+                renderVisibleLineNumbers();
+            }
+
+            // 二分找到可见区上沿所在的行，从它的上一行画到可见区下沿之外的第一行；首尾各多画一行，兜住位置取整的误差
+            function renderVisibleLineNumbers() {
+                const rows = inputRows.children;
+                const count = backdropLines.length;
+                const viewTop = inputBackdrop.scrollTop;
+                const viewBottom = viewTop + inputBackdrop.clientHeight;
+                let low = 0;
+                let high = count - 1;
+                while (low < high) {
+                    const mid = (low + high + 1) >> 1;
+                    if (rows[mid].offsetTop <= viewTop) {
+                        low = mid;
+                    } else {
+                        high = mid - 1;
+                    }
+                }
+                let html = '';
+                for (let i = Math.max(0, low - 1); i < count; i++) {
+                    const top = rows[i].offsetTop;
+                    const errorClass = i === inputErrorLine ? ' is-error' : '';
+                    html += `<div class="bd-num${errorClass}" style="top:${top}px">${i + 1}</div>`;
+                    if (top >= viewBottom) {
+                        break;
+                    }
+                }
+                inputLineNumbers.innerHTML = html;
+            }
+
+            function backdropLineHTML(text) {
+                return `<div class="bd-line">${escapeHtml(text)}</div>`;
+            }
+
+            // 只重绘变化的行：跳过前后两版文本开头和结尾相同的行
+            function updateInputBackdrop() {
+                cancelAnimationFrame(backdropFrame);
+                clearTimeout(backdropTimer);
+                backdropFrame = 0;
+                backdropTimer = 0;
+
+                const lines = document.getElementById('input').value.split('\n');
+                const old = backdropLines;
+                let head = 0;
+                const shorter = Math.min(old.length, lines.length);
+                while (head < shorter && old[head] === lines[head]) {
+                    head++;
+                }
+                let oldTail = old.length;
+                let newTail = lines.length;
+                while (oldTail > head && newTail > head && old[oldTail - 1] === lines[newTail - 1]) {
+                    oldTail--;
+                    newTail--;
+                }
+
+                const rows = inputRows.children;
+                if (oldTail > head) {
+                    const range = document.createRange();
+                    range.setStartBefore(rows[head]);
+                    range.setEndAfter(rows[oldTail - 1]);
+                    range.deleteContents();
+                }
+                if (newTail > head) {
+                    const html = lines.slice(head, newTail).map(backdropLineHTML).join('');
+                    if (rows[head]) {
+                        rows[head].insertAdjacentHTML('beforebegin', html);
+                    } else {
+                        inputRows.insertAdjacentHTML('beforeend', html);
+                    }
+                }
+                backdropLines = lines;
+
+                const digits = Math.max(2, String(lines.length).length);
+                if (digits !== inputLineDigits) {
+                    inputLineDigits = digits;
+                    document.getElementById('inputEditor').style.setProperty('--input-ln-digits', digits);
+                }
+                syncBackdropBox();
+            }
+
+            function scheduleBackdropUpdate() {
+                if (document.getElementById('input').value.length > LARGE_INPUT_CHARS) {
+                    cancelAnimationFrame(backdropFrame);
+                    backdropFrame = 0;
+                    clearTimeout(backdropTimer);
+                    backdropTimer = setTimeout(updateInputBackdrop, 150);
+                } else if (!backdropFrame && !backdropTimer) {
+                    backdropFrame = requestAnimationFrame(updateInputBackdrop);
+                }
+            }
+
+            // 立即执行还没轮到的刷新，保证镜像层与输入框当前内容一致
+            function flushInputBackdrop() {
+                if (backdropFrame || backdropTimer) {
+                    updateInputBackdrop();
+                }
+            }
+
+            function clearInputMark() {
+                if (inputErrorLine < 0) {
+                    return;
+                }
+                const row = inputRows.children[inputErrorLine];
+                if (row) {
+                    row.textContent = backdropLines[inputErrorLine];
+                    row.classList.remove('is-error');
+                }
+                inputErrorLine = -1;
+                renderVisibleLineNumbers();
+            }
+
+            function markInputError(info) {
+                flushInputBackdrop();
+                clearInputMark();
+                const index = info.line - 1;
+                const row = inputRows.children[index];
+                if (!row) {
+                    return;
+                }
+                const text = backdropLines[index];
+                const start = info.start - info.lineStart;
+                const end = info.end - info.lineStart;
+                row.innerHTML = escapeHtml(text.slice(0, start)) +
+                    `<span class="err-mark">${escapeHtml(text.slice(start, end))}</span>` +
+                    escapeHtml(text.slice(end));
+                row.classList.add('is-error');
+                inputErrorLine = index;
+                revealInputError(false);
+            }
+
+            // 出错处不在输入框可见范围内时滚过去；center 为 true 时总是滚到上方三分之一处
+            function revealInputError(center) {
+                if (inputErrorLine < 0) {
+                    return;
+                }
+                const input = document.getElementById('input');
+                const target = inputRows.querySelector('.err-mark') || inputRows.children[inputErrorLine];
+                const top = target.getBoundingClientRect().top - inputBackdrop.getBoundingClientRect().top + inputBackdrop.scrollTop;
+                if (center || top < input.scrollTop + 12 || top + 21 > input.scrollTop + input.clientHeight - 12) {
+                    input.scrollTop = Math.max(0, top - input.clientHeight / 3);
+                }
+                // 不论是否滚动都重画行号，让错误行的行号标红
+                syncBackdropScroll();
+            }
+
+            // mode：panel 在结果区显示报错（格式化、压缩）；inline 只提示并标记输入框（验证），但报错面板已开着时保持显示
+            function reportJSONError(raw, error, mode) {
+                const showPanel = mode === 'panel' || !!(activeJSONError && activeJSONError.showPanel);
+                let info = null;
+                try {
+                    info = analyzeJSONError(raw);
+                } catch (_) {
+                    info = null;
+                }
+                clearJSONError();
+                if (!info) {
+                    // 扫描器没找出问题（例如渲染阶段的异常），沿用浏览器原生报错
+                    showToast(getText('toastJsonError') + error.message, 'error');
+                    return;
+                }
+                activeJSONError = { info, showPanel };
+                markInputError(info);
+                if (showPanel) {
+                    renderJSONErrorPanel();
+                }
+                const message = fillTemplate(getText('toastJsonErrorAt'), { line: info.line, col: info.col, msg: formatJSONErrorMessage(info) });
+                showToast(message, 'error', 5000);
+            }
+
+            function renderJSONErrorPanel() {
+                if (!activeJSONError) {
+                    return;
+                }
+                const output = document.getElementById('output');
+                output.innerHTML = buildJSONErrorPanelHTML(document.getElementById('input').value, activeJSONError.info);
+                revealSnippetCaret(output);
+                updateOutputInfo();
+                updateToggleButton();
+            }
+
+            // 代码片段不折行；^ 超出片段可见宽度时（窄屏），把片段横向滚到 ^ 附近
+            function revealSnippetCaret(output) {
+                const snippet = output.querySelector('.json-error-snippet');
+                const caret = output.querySelector('.je-caret');
+                if (!snippet || !caret) {
+                    return;
+                }
+                const caretRight = caret.getBoundingClientRect().right - snippet.getBoundingClientRect().left;
+                if (caretRight > snippet.clientWidth) {
+                    snippet.scrollLeft = caretRight - snippet.clientWidth / 2;
+                }
+            }
+
+            // 清掉输入框里的标记；结果区正显示报错时一并清空
+            function clearJSONError() {
+                clearInputMark();
+                if (activeJSONError && activeJSONError.showPanel) {
+                    const output = document.getElementById('output');
+                    if (output.querySelector('.json-error')) {
+                        output.innerHTML = '';
+                        updateOutputInfo();
+                        updateToggleButton();
+                    }
+                }
+                activeJSONError = null;
+            }
+
+            // 报错面板上的“定位到输入框”：选中出错处并滚过去
+            function jumpToJSONError() {
+                if (!activeJSONError) {
+                    return;
+                }
+                const input = document.getElementById('input');
+                input.focus();
+                input.setSelectionRange(activeJSONError.info.start, activeJSONError.info.end);
+                requestAnimationFrame(() => revealInputError(true));
+            }
+
+            // 用代码改写输入框内容后调用（清空、填示例），这类改动不会触发 input 事件
+            function refreshInputEditor() {
+                clearJSONError();
+                updateInputBackdrop();
+            }
+
+            document.getElementById('input').addEventListener('input', function () {
+                clearJSONError();
+                scheduleBackdropUpdate();
+            });
+
+            document.getElementById('input').addEventListener('scroll', syncBackdropScroll);
+
+            if (window.ResizeObserver) {
+                new ResizeObserver(syncBackdropBox).observe(document.getElementById('input'));
+            }
+
+            window.addEventListener('resize', function () {
+                measureScrollbarWidth();
+                syncBackdropBox();
+            });
+
+            // 刷新或前进后退时，浏览器可能直接恢复输入框内容而不触发 input 事件
+            window.addEventListener('pageshow', updateInputBackdrop);
+
+            if (IOS_TEXTAREA_INSET) {
+                inputBackdrop.style.paddingLeft = `calc(var(--input-ln-width) + ${IOS_TEXTAREA_INSET}px)`;
+            }
+            measureScrollbarWidth();
+            updateInputBackdrop();
+
             const exampleData = {
                 zh: `{"name":"张三","age":28,"email":"zhangsan@example.com","isActive":true,"score":null,"address":{"city":"北京","district":"朝阳区","street":"建国路100号","zipCode":"100020"},"hobbies":["读书","旅行","摄影","编程"],"education":[{"school":"清华大学","degree":"本科","year":2018},{"school":"北京大学","degree":"硕士","year":2021}]}`,
                 en: `{"name":"John Smith","age":28,"email":"john.smith@example.com","isActive":true,"score":null,"address":{"city":"New York","state":"NY","street":"100 Broadway","zipCode":"10001"},"hobbies":["reading","traveling","photography","coding"],"education":[{"school":"MIT","degree":"Bachelor","year":2018},{"school":"Stanford","degree":"Master","year":2021}]}`
@@ -1394,6 +2370,7 @@
 
                 if (!input.value.trim() && !output.textContent.trim()) {
                     input.value = exampleData[getLang()] || exampleData.zh;
+                    refreshInputEditor();
                     updateInputInfo();
                     formatJSON();
                     showToast(getText('toastFillExample'), 'success');
@@ -1911,7 +2888,34 @@
                     toastAutoFormat: '已自动格式化',
                     countItemsTitle: '数组元素数量',
                     countKeysTitle: '字典键数量',
-                    labelChars: ' 字符'
+                    labelChars: ' 字符',
+                    toastJsonErrorAt: 'JSON 格式错误：第 {line} 行第 {col} 列，{msg}',
+                    errorPanelTitle: 'JSON 格式错误',
+                    errorPosition: '第 {line} 行第 {col} 列',
+                    errorJumpBtn: '定位到输入框',
+                    errUnexpectedEnd: '内容不完整，意外结束',
+                    errUnclosed: '这个 {open} 没有闭合，缺少对应的 {close}',
+                    errUnclosedMany: '这个 {open} 没有闭合，缺少对应的 {close}（共有 {count} 个括号没有闭合）',
+                    errUnterminatedString: '字符串缺少右引号 "；字符串里也不能直接换行，换行要写成 \\n',
+                    errStringControl: '字符串里不能直接出现控制字符（{code}），要写成转义形式，例如 Tab 写成 \\t',
+                    errBadEscape: '无效的转义 {token}，JSON 只支持 \\" \\\\ \\/ \\b \\f \\n \\r \\t \\uXXXX',
+                    errBadUnicodeEscape: '\\u 后面必须跟 4 位十六进制数字',
+                    errInvalidNumber: '无效的数字 {token}',
+                    errInvalidLiteral: '无效的值 {token}：字符串要加双引号，JSON 只认 true、false、null',
+                    errSingleQuote: '字符串和 key 都要用双引号，不能用单引号',
+                    errComment: 'JSON 不支持注释',
+                    errFullWidth: '这里用了中文标点 {ch}，要换成英文的 {ascii}',
+                    errInvisibleChar: '这里有一个看不见的特殊字符（{code}），JSON 只允许普通空格、Tab 和换行',
+                    errUnquotedKey: 'key 要用双引号包起来，例如 "{token}"',
+                    errExpectedKey: '这里应该是用双引号包起来的 key',
+                    errExpectedColon: 'key 后面应该是冒号 :',
+                    errMissingValue: '这里缺少一个值',
+                    errTrailingComma: '多余的逗号：最后一项后面不能再有逗号',
+                    errMissingComma: '前面缺少逗号 ,',
+                    errExpectedCommaOrClose: '这里应该是逗号 , 或 {close}',
+                    errMismatched: '括号不匹配：这里应该是 {close}，用来闭合第 {line} 行第 {col} 列的 {open}',
+                    errExtraContent: 'JSON 已经结束，这里多出了内容',
+                    errUnexpectedChar: '这里不应该出现 {ch}'
                 },
                 en: {
                     pageTitle: 'JSON Formatter',
@@ -1953,7 +2957,34 @@
                     toastAutoFormat: 'Auto formatted',
                     countItemsTitle: 'Array length',
                     countKeysTitle: 'Object keys',
-                    labelChars: ' chars'
+                    labelChars: ' chars',
+                    toastJsonErrorAt: 'Invalid JSON at line {line}, column {col}: {msg}',
+                    errorPanelTitle: 'Invalid JSON',
+                    errorPosition: 'Line {line}, column {col}',
+                    errorJumpBtn: 'Show in input',
+                    errUnexpectedEnd: 'Unexpected end of input',
+                    errUnclosed: 'This {open} is never closed; missing {close}',
+                    errUnclosedMany: 'This {open} is never closed; missing {close} ({count} brackets left open)',
+                    errUnterminatedString: 'Missing closing quote "; strings also cannot contain raw line breaks (use \\n)',
+                    errStringControl: 'Control character ({code}) is not allowed inside a string; escape it, e.g. write Tab as \\t',
+                    errBadEscape: 'Invalid escape {token}; JSON only supports \\" \\\\ \\/ \\b \\f \\n \\r \\t \\uXXXX',
+                    errBadUnicodeEscape: '\\u must be followed by 4 hex digits',
+                    errInvalidNumber: 'Invalid number {token}',
+                    errInvalidLiteral: 'Invalid value {token}: strings need double quotes; JSON only knows true, false and null',
+                    errSingleQuote: 'Strings and keys must use double quotes, not single quotes',
+                    errComment: 'Comments are not allowed in JSON',
+                    errFullWidth: 'Full-width punctuation {ch}; use {ascii} instead',
+                    errInvisibleChar: 'Invisible special character ({code}); JSON only allows plain spaces, tabs and line breaks',
+                    errUnquotedKey: 'Keys must be wrapped in double quotes, e.g. "{token}"',
+                    errExpectedKey: 'Expected a double-quoted key here',
+                    errExpectedColon: 'Expected a colon : after the key',
+                    errMissingValue: 'A value is missing here',
+                    errTrailingComma: 'Trailing comma: no comma allowed after the last item',
+                    errMissingComma: 'Missing comma , before this',
+                    errExpectedCommaOrClose: 'Expected a comma , or {close} here',
+                    errMismatched: 'Mismatched bracket: expected {close} to close the {open} at line {line}, column {col}',
+                    errExtraContent: 'Unexpected content after the end of the JSON',
+                    errUnexpectedChar: 'Unexpected {ch} here'
                 }
             };
 
@@ -2028,6 +3059,11 @@
                 // 更新信息面板
                 updateInputInfo();
                 updateOutputInfo();
+
+                // 结果区正显示报错时，按新语言重绘
+                if (activeJSONError && activeJSONError.showPanel) {
+                    renderJSONErrorPanel();
+                }
 
                 // 更新布局配置
                 if (layoutConfig[lang]) {
