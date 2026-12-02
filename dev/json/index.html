@@ -394,6 +394,8 @@
 
         #rightPanel {
             background: var(--bg-secondary);
+            /* 边框的圆角由标题栏和结果区画，这层背景也要按同样的圆角裁掉，否则四个角会露出直角底色 */
+            border-radius: 8px;
         }
 
         /* 拖拽分隔条样式 */
@@ -1283,8 +1285,10 @@
                             }
                             return { error: jsonError(i, 2 + hex, 'errBadUnicodeEscape') };
                         }
-                        const printable = next >= ' ';
-                        return { error: jsonError(i, printable ? 2 : 1, 'errBadEscape', { token: '\\' + (printable ? next : '') }) };
+                        // 按完整字符取：emoji 这类字符占两个码元，只取一半会让标记、选区和文案把它切成两半
+                        const nextChar = String.fromCodePoint(text.codePointAt(i + 1));
+                        const printable = nextChar >= ' ';
+                        return { error: jsonError(i, printable ? 1 + nextChar.length : 1, 'errBadEscape', { token: '\\' + (printable ? nextChar : '') }) };
                     }
                     if (code < 0x20) {
                         // 字符串里直接换行：多半是漏了右引号，从左引号标到行尾
