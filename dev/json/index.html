@@ -1257,6 +1257,15 @@
                 return { pos, len: Math.max(1, len || 1), key, args: args || {}, related: related === undefined ? -1 : related };
             }
 
+            // 从 pos 起，取到 pos 所在的那个完整字符（字素簇）结束；不支持 Intl.Segmenter 的浏览器退回按码点取
+            function graphemeAt(text, pos) {
+                if (typeof Intl === 'undefined' || typeof Intl.Segmenter !== 'function') {
+                    return String.fromCodePoint(text.codePointAt(pos));
+                }
+                const segment = new Intl.Segmenter(undefined, { granularity: 'grapheme' }).segment(text).containing(pos);
+                return text.slice(pos, segment.index + segment.segment.length);
+            }
+
             // 扫描从 start 开始的字符串，返回 { end } 或 { error }
             function scanJSONString(text, start) {
                 let i = start + 1;
@@ -1285,8 +1294,9 @@
                             }
                             return { error: jsonError(i, 2 + hex, 'errBadUnicodeEscape') };
                         }
-                        // 按完整字符取：emoji 这类字符占两个码元，只取一半会让标记、选区和文案把它切成两半
-                        const nextChar = String.fromCodePoint(text.codePointAt(i + 1));
+                        // 取反斜杠后面完整的一个字符：emoji 占两个码元，还可能由几个码点组成（带 U+FE0F 的、国旗、ZWJ 组合的），
+                        // 只取一部分会让标记、选区和文案把它拆开
+                        const nextChar = graphemeAt(text, i + 1);
                         const printable = nextChar >= ' ';
                         return { error: jsonError(i, printable ? 1 + nextChar.length : 1, 'errBadEscape', { token: '\\' + (printable ? nextChar : '') }) };
                     }
