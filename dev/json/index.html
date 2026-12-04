@@ -1,446 +1,794 @@
 <!DOCTYPE html>
-<html lang="zh-CN">
+<html lang="zh-CN" data-theme="auto">
 
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
-    <meta name="theme-color" content="#f1f5f9">
+    <meta name="color-scheme" content="light dark">
+    <meta name="theme-color" content="#f5f5f7">
     <title>JSON 格式化工具</title>
     <link rel="icon"
-        href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>{ }</text></svg>">
-    <style>
-        :root {
-            --bg-start: #f1f5f9;
-            --bg-end: #f1f5f9;
-            --bg-gradient: var(--bg-start);
-            --bg-primary: #fff;
-            --bg-secondary: #f8fafc;
-            --bg-input: #fefefe;
-            --text-primary: #1e293b;
-            --text-secondary: #64748b;
-            --border-color: #e2e8f0;
-            --resizer-bg: #e2e8f0;
-            --resizer-hover: #cbd5e1;
-            --resizer-handle: #94a3b8;
-            --resizer-dragging: #2563eb;
-            --btn-primary-bg: #2563eb;
-            --btn-primary-hover: #1d4ed8;
-            --btn-secondary-bg: #fff;
-            --btn-secondary-text: #374151;
-            --btn-secondary-hover: #f3f4f6;
-            --small-btn-bg: #dbeafe;
-            --small-btn-text: #1e40af;
-            --small-btn-hover: #bfdbfe;
-            --syntax-string: #007777;
-            --syntax-number: #c2410c;
-            --syntax-boolean: #0000FF;
-            --syntax-null: #0000FF;
-            --syntax-key: #CC0000;
-            --syntax-brace-obj: #00AA00;
-            --syntax-brace-arr: #0033FF;
-            --syntax-comma: #000000;
-            --collapse-icon-bg: #e0e0e0;
-            --collapse-icon-hover: #d0d0d0;
-            --collapse-icon-color: #666;
-            --placeholder-color: #94a3b8;
-            --select-border: #bfdbfe;
-            --select-hover: #93c5fd;
-            --select-bg: #fff;
-            --select-text: #1f2937;
-            --header-btn-text: #374151;
-            --selection-bg: #b3d4fc;
-            --selection-text: inherit;
-            --line-number-color: #94a3b8;
-            --error-text: #dc2626;
-            --error-line-bg: rgba(239, 68, 68, 0.1);
-            --error-mark-bg: rgba(239, 68, 68, 0.3);
+        href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text x=%2250%22 y=%2276%22 text-anchor=%22middle%22 font-family=%22ui-monospace,Menlo,monospace%22 font-weight=%22700%22 font-size=%2274%22>{}</text></svg>">
+    <script>
+        // 主题、语言偏好与 ServerHub 一样存语义值：auto / light / dark，auto / zh-CN / en
+        // 旧版 json.html 存的是 0/1/2（themeState、langState）：新键还没有值时读旧键迁移过来。
+        // 旧键同目录的其他页面（index-*.html、json-old.html）也在用，这里只读不写
+        const THEME_PREFERENCE_KEY = 'json-formatter-theme';
+        const LANGUAGE_PREFERENCE_KEY = 'json-formatter-language';
+        // 顺序与旧版的 0/1/2 一一对应
+        const THEME_PREFERENCE_VALUES = ['auto', 'light', 'dark'];
+        const LANGUAGE_PREFERENCE_VALUES = ['auto', 'zh-CN', 'en'];
+
+        function readStoredPreference(key, values, legacyKey) {
+            try {
+                const value = localStorage.getItem(key);
+                if (values.indexOf(value) !== -1) {
+                    return value;
+                }
+                const legacy = localStorage.getItem(legacyKey);
+                if (legacy === '0' || legacy === '1' || legacy === '2') {
+                    const migrated = values[Number(legacy)];
+                    localStorage.setItem(key, migrated);
+                    return migrated;
+                }
+            } catch (_) {
+                // 浏览器禁用了本地存储时按自动处理
+            }
+            return 'auto';
         }
 
-        @media (prefers-color-scheme: dark) {
-            :root {
-                --bg-start: #0f172a;
-                --bg-end: #1e293b;
-                --bg-gradient: var(--bg-start);
-                --bg-primary: #1e293b;
-                --bg-secondary: #0f172a;
-                --bg-input: #1e293b;
-                --text-primary: #cbd5e1;
-                --text-secondary: #94a3b8;
-                --border-color: #334155;
-                --resizer-bg: #334155;
-                --resizer-hover: #475569;
-                --resizer-handle: #64748b;
-                --resizer-dragging: #3b82f6;
-                --btn-primary-bg: #3b82f6;
-                --btn-primary-hover: #2563eb;
-                --btn-secondary-bg: #1e293b;
-                --btn-secondary-text: #f1f5f9;
-                --btn-secondary-hover: #334155;
-                --small-btn-bg: #1e3a8a;
-                --small-btn-text: #bfdbfe;
-                --small-btn-hover: #1e40af;
-                --syntax-string: #a5d6ff;
-                --syntax-number: #ffa657;
-                --syntax-boolean: #79c0ff;
-                --syntax-null: #79c0ff;
-                --syntax-key: #e06c75;
-                --syntax-brace-obj: #7ee787;
-                --syntax-brace-arr: #79c0ff;
-                --syntax-comma: #f0f6fc;
-                --collapse-icon-bg: #334155;
-                --collapse-icon-hover: #475569;
-                --collapse-icon-color: #94a3b8;
-                --placeholder-color: #64748b;
-                --select-border: #1d4ed8;
-                --select-hover: #3b82f6;
-                --select-bg: #1e293b;
-                --select-text: #dddddd;
-                --header-btn-text: #cccccc;
-                --selection-bg: rgba(255, 255, 255, 0.2);
-                --selection-text: inherit;
-                --line-number-color: #64748b;
-                --error-text: #f87171;
-                --error-line-bg: rgba(248, 113, 113, 0.14);
-                --error-mark-bg: rgba(248, 113, 113, 0.4);
+        function writeStoredPreference(key, value) {
+            try {
+                localStorage.setItem(key, value);
+            } catch (_) {
+                // 存不下只影响下次打开，当前页面照常切换
             }
         }
 
-        html.light {
-            --bg-start: #f1f5f9;
-            --bg-end: #f1f5f9;
-            --bg-gradient: var(--bg-start);
-            --bg-primary: #fff;
-            --bg-secondary: #f8fafc;
-            --bg-input: #fefefe;
-            --text-primary: #1e293b;
-            --text-secondary: #64748b;
-            --border-color: #e2e8f0;
-            --resizer-bg: #e2e8f0;
-            --resizer-hover: #999999;
-            --resizer-handle: #94a3b8;
-            --resizer-dragging: #2563eb;
-            --btn-primary-bg: #2563eb;
-            --btn-primary-hover: #1d4ed8;
-            --btn-secondary-bg: #fff;
-            --btn-secondary-text: #374151;
-            --btn-secondary-hover: #f3f4f6;
-            --small-btn-bg: #dbeafe;
-            --small-btn-text: #1e40af;
-            --small-btn-hover: #bfdbfe;
-            --syntax-string: #007777;
-            --syntax-number: #c2410c;
-            --syntax-boolean: #0000FF;
-            --syntax-null: #0000FF;
-            --syntax-key: #CC0000;
-            --syntax-brace-obj: #00AA00;
-            --syntax-brace-arr: #0033FF;
-            --syntax-comma: #000000;
-            --collapse-icon-bg: #e0e0e0;
-            --collapse-icon-hover: #d0d0d0;
-            --collapse-icon-color: #666;
-            --placeholder-color: #94a3b8;
-            --select-border: #bfdbfe;
-            --select-hover: #93c5fd;
-            --select-bg: #fff;
-            --select-text: #1f2937;
-            --header-btn-text: #374151;
-            --selection-bg: #b3d4fc;
-            --selection-text: inherit;
-            --line-number-color: #94a3b8;
-            --error-text: #dc2626;
-            --error-line-bg: rgba(239, 68, 68, 0.1);
-            --error-mark-bg: rgba(239, 68, 68, 0.3);
+        // 同步 <html data-theme> 与 color-scheme、theme-color 两个 meta；首次绘制前与每次切换共用
+        function applyThemeAttributes(theme) {
+            document.documentElement.dataset.theme = theme;
+            const colorScheme = document.querySelector('meta[name="color-scheme"]');
+            if (colorScheme) {
+                colorScheme.content = theme === 'auto' ? 'light dark' : theme;
+            }
+            const themeColor = document.querySelector('meta[name="theme-color"]');
+            if (themeColor) {
+                const systemDark = !!(window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches);
+                const isDark = theme === 'dark' || (theme === 'auto' && systemDark);
+                themeColor.content = isDark ? '#090a0c' : '#f5f5f7';
+            }
         }
 
-        html.dark {
-            --bg-start: #0f172a;
-            --bg-end: #0f172a;
-            --bg-gradient: var(--bg-start);
-            --bg-primary: #1e293b;
-            --bg-secondary: #0f172a;
-            --bg-input: #1e293b;
-            --text-primary: #cbd5e1;
-            --text-secondary: #94a3b8;
-            --border-color: #334155;
-            --resizer-bg: #334155;
-            --resizer-hover: #475569;
-            --resizer-handle: #64748b;
-            --resizer-dragging: #3b82f6;
-            --btn-primary-bg: #3b82f6;
-            --btn-primary-hover: #2563eb;
-            --btn-secondary-bg: #1e293b;
-            --btn-secondary-text: #f1f5f9;
-            --btn-secondary-hover: #334155;
-            --small-btn-bg: #1e3a8a;
-            --small-btn-text: #bfdbfe;
-            --small-btn-hover: #1e40af;
-            --syntax-string: #a5d6ff;
-            --syntax-number: #ffa657;
-            --syntax-boolean: #79c0ff;
-            --syntax-null: #79c0ff;
-            --syntax-key: #e06c75;
-            --syntax-brace-obj: #7ee787;
-            --syntax-brace-arr: #79c0ff;
-            --syntax-comma: #f0f6fc;
-            --collapse-icon-bg: #334155;
-            --collapse-icon-hover: #475569;
-            --collapse-icon-color: #94a3b8;
-            --placeholder-color: #64748b;
-            --select-border: #1d4ed8;
-            --select-hover: #3b82f6;
-            --select-bg: #1e293b;
-            --select-text: #dddddd;
-            --header-btn-text: #cccccc;
-            --selection-bg: rgba(255, 255, 255, 0.2);
-            --selection-text: inherit;
-            --line-number-color: #64748b;
-            --error-text: #f87171;
-            --error-line-bg: rgba(248, 113, 113, 0.14);
-            --error-mark-bg: rgba(248, 113, 113, 0.4);
+        // 语言偏好为自动时跟随浏览器语言
+        function resolveLanguage(preference) {
+            if (preference === 'zh-CN' || preference === 'en') {
+                return preference;
+            }
+            const browserLang = navigator.language || navigator.userLanguage || '';
+            return browserLang.toLowerCase().startsWith('zh') ? 'zh-CN' : 'en';
         }
 
-        * {
+        // 首次绘制前按保存的偏好设好主题和语言，避免先按默认值画一帧再跳变
+        applyThemeAttributes(readStoredPreference(THEME_PREFERENCE_KEY, THEME_PREFERENCE_VALUES, 'themeState'));
+        document.documentElement.lang = resolveLanguage(readStoredPreference(LANGUAGE_PREFERENCE_KEY, LANGUAGE_PREFERENCE_VALUES, 'langState'));
+    </script>
+    <style>
+        /* ==== 色彩令牌：方案 A（与 ServerHub 同源）。浅色为默认；深色由 data-theme="dark" 或自动模式下的系统深色启用 ==== */
+        :root {
+            color-scheme: light;
+            --page: #f5f5f7;
+            --surface: #ffffff;
+            --surface-soft: #fafafd;
+            --input-bg: #ffffff;
+            --output-bg: #fafafd;
+            --text: #1d1d1f;
+            --text-2: #5c6068;
+            --text-3: #868b94;
+            --line: rgba(26, 31, 40, 0.10);
+            --line-strong: rgba(26, 31, 40, 0.17);
+            --accent: #0874df;
+            --accent-pressed: #0562bd;
+            --accent-text: #ffffff;
+            --accent-soft: #e8f3ff;
+            --ok: #23854a;
+            --ok-soft: #eaf7ef;
+            --danger: #b42318;
+            --danger-soft: #fff0ee;
+            --focus: #0874df;
+            --shadow-card: 0 1px 2px rgba(0, 0, 0, 0.025), 0 6px 18px rgba(0, 0, 0, 0.03);
+            --shadow-raised: 0 12px 25px rgba(0, 0, 0, 0.08);
+            --selection-bg: rgba(8, 116, 223, 0.18);
+            --ln-color: #9aa0aa;
+            --syn-key: #b42318;
+            --syn-str: #0d706e;
+            --syn-num: #b54708;
+            --syn-bool: #0874df;
+            --syn-null: #6941c6;
+            --syn-brace: #23854a;
+            --syn-arr: #0874df;
+            --syn-comma: #5c6068;
+            --err-line: rgba(180, 35, 24, 0.08);
+            --err-mark: rgba(180, 35, 24, 0.22);
+            --gutter-bg: color-mix(in srgb, var(--surface-soft) 65%, var(--input-bg));
+            --font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro Display",
+                "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+            --font-mono: ui-monospace, "SF Mono", Menlo, Monaco, Consolas, monospace;
+            /* 页面左右留白与内容最大宽度：顶栏和编辑区共用，两侧边缘对齐 */
+            --page-gutter: 18px;
+            --content-max: 1480px;
+        }
+
+        :root[data-theme="dark"] {
+            color-scheme: dark;
+            --page: #090a0c;
+            --surface: #1a1c20;
+            --surface-soft: #15171b;
+            --input-bg: #16181d;
+            --output-bg: #14161a;
+            --text: #f5f5f7;
+            --text-2: #b4b8c0;
+            --text-3: #858a94;
+            --line: rgba(255, 255, 255, 0.10);
+            --line-strong: rgba(255, 255, 255, 0.18);
+            --accent: #68adff;
+            --accent-pressed: #8bc0ff;
+            --accent-text: #08111e;
+            --accent-soft: rgba(86, 163, 255, 0.17);
+            --ok: #63d98b;
+            --ok-soft: rgba(58, 197, 113, 0.15);
+            --danger: #ff938a;
+            --danger-soft: rgba(255, 85, 73, 0.14);
+            --focus: #68adff;
+            --shadow-card: 0 1px 2px rgba(0, 0, 0, 0.24);
+            --shadow-raised: 0 14px 30px rgba(0, 0, 0, 0.34);
+            --selection-bg: rgba(104, 173, 255, 0.30);
+            --ln-color: #5d6370;
+            --syn-key: #ff8b82;
+            --syn-str: #7ee2d8;
+            --syn-num: #ffb36b;
+            --syn-bool: #79b8ff;
+            --syn-null: #c4a7ff;
+            --syn-brace: #7ee787;
+            --syn-arr: #79b8ff;
+            --syn-comma: #9ca3af;
+            --err-line: rgba(255, 147, 138, 0.12);
+            --err-mark: rgba(255, 147, 138, 0.32);
+        }
+
+        @media (prefers-color-scheme: dark) {
+            :root[data-theme="auto"] {
+                color-scheme: dark;
+                --page: #090a0c;
+                --surface: #1a1c20;
+                --surface-soft: #15171b;
+                --input-bg: #16181d;
+                --output-bg: #14161a;
+                --text: #f5f5f7;
+                --text-2: #b4b8c0;
+                --text-3: #858a94;
+                --line: rgba(255, 255, 255, 0.10);
+                --line-strong: rgba(255, 255, 255, 0.18);
+                --accent: #68adff;
+                --accent-pressed: #8bc0ff;
+                --accent-text: #08111e;
+                --accent-soft: rgba(86, 163, 255, 0.17);
+                --ok: #63d98b;
+                --ok-soft: rgba(58, 197, 113, 0.15);
+                --danger: #ff938a;
+                --danger-soft: rgba(255, 85, 73, 0.14);
+                --focus: #68adff;
+                --shadow-card: 0 1px 2px rgba(0, 0, 0, 0.24);
+                --shadow-raised: 0 14px 30px rgba(0, 0, 0, 0.34);
+                --selection-bg: rgba(104, 173, 255, 0.30);
+                --ln-color: #5d6370;
+                --syn-key: #ff8b82;
+                --syn-str: #7ee2d8;
+                --syn-num: #ffb36b;
+                --syn-bool: #79b8ff;
+                --syn-null: #c4a7ff;
+                --syn-brace: #7ee787;
+                --syn-arr: #79b8ff;
+                --syn-comma: #9ca3af;
+                --err-line: rgba(255, 147, 138, 0.12);
+                --err-mark: rgba(255, 147, 138, 0.32);
+            }
+        }
+
+        *,
+        *::before,
+        *::after {
             margin: 0;
             padding: 0;
             box-sizing: border-box;
         }
 
+        [hidden] {
+            display: none !important;
+        }
+
         ::selection {
             background-color: var(--selection-bg);
-            color: var(--selection-text);
+            color: inherit;
         }
 
         html {
             height: 100%;
-            background-color: var(--bg-start);
+            min-width: 320px;
+            background: var(--page);
         }
 
         body {
-            margin: 0;
-            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
-            /* 使用伪元素固定背景，解决 iOS 滚动漏白问题 */
-            position: relative;
-            z-index: 0;
-            /* 修改间距 顶部留出空间给固定标题 (20px -> 80px) */
-            padding: 80px 15px 15px;
+            height: 100%;
             display: flex;
             flex-direction: column;
-            /* 修复垂直布局高度不撑满问题：使用 height: 100% 替代 min-height: 100vh */
-            height: 100%;
             overflow: auto;
-            color: var(--text-primary);
+            color: var(--text);
+            background: var(--page);
+            font-family: var(--font-sans);
+            -webkit-font-smoothing: antialiased;
         }
 
-        body::before {
-            content: "";
-            position: fixed;
-            top: 0;
-            left: 0;
-            width: 100%;
-            height: 100%;
-            z-index: -1;
-            background: var(--bg-gradient);
-            pointer-events: none;
+        button,
+        input,
+        textarea {
+            color: inherit;
+            font: inherit;
         }
 
+        button:focus-visible {
+            outline: 2px solid var(--focus);
+            outline-offset: 2px;
+        }
+
+        .icon-sprite {
+            position: absolute;
+            width: 0;
+            height: 0;
+            overflow: hidden;
+        }
+
+        .inline-icon {
+            display: block;
+            width: 16px;
+            height: 16px;
+            flex: none;
+            fill: none;
+            stroke: currentColor;
+            stroke-width: 1.8;
+            stroke-linecap: round;
+            stroke-linejoin: round;
+        }
+
+        /* ==== 顶栏：58px 毛玻璃，与 ServerHub 一致；内容与下方编辑区共用版心，左右边缘对齐 ==== */
+        .topbar {
+            position: relative;
+            z-index: 20;
+            flex-shrink: 0;
+            min-height: 58px;
+            padding-top: env(safe-area-inset-top, 0px);
+            border-bottom: 1px solid var(--line);
+            background: color-mix(in srgb, var(--page) 84%, transparent);
+            -webkit-backdrop-filter: saturate(180%) blur(20px);
+            backdrop-filter: saturate(180%) blur(20px);
+        }
+
+        .topbar-inner,
         .container {
-            max-width: 1400px;
-            margin: 0 auto;
             width: 100%;
-            display: flex;
-            flex-direction: column;
-            flex: 1;
-            min-height: 0;
-            overflow-x: auto;
+            max-width: calc(var(--content-max) + 2 * var(--page-gutter));
+            margin: 0 auto;
+            padding-left: calc(var(--page-gutter) + env(safe-area-inset-left, 0px));
+            padding-right: calc(var(--page-gutter) + env(safe-area-inset-right, 0px));
         }
 
-        h1 {
-            /* 固定在左上角，与右侧按钮对齐 */
-            position: fixed;
-            top: 20px;
-            left: 20px;
-            z-index: 100;
-            margin: 0;
-
+        .topbar-inner {
+            min-height: 58px;
             display: flex;
+            align-items: center;
+            gap: 12px;
+        }
+
+        .brand {
+            min-width: 0;
+            display: inline-flex;
             align-items: center;
             gap: 10px;
-
-            color: var(--text-primary);
             font-weight: 600;
-
-            font-size: 24px;
-            line-height: 40px;
-            /* 与按钮高度一致 */
-            height: 40px;
-            /* 移除默认 transition，通过类名控制，防止页面加载时闪烁 */
-            /* transition: font-size 0.2s ease; */
+            letter-spacing: -0.018em;
             white-space: nowrap;
-            /* 防止换行 */
         }
 
-        /* 启用动画的类 */
-        h1.enable-transition {
-            transition: font-size 0.2s ease;
-        }
-
-        /* 动态调整字体大小的类 */
-        h1.title-md {
-            font-size: 20px;
-        }
-
-        h1.title-sm {
-            font-size: 16px;
-        }
-
-        .toolbar {
-            display: flex;
-            justify-content: center;
-            gap: 12px;
-            margin-bottom: 20px;
-            flex-wrap: wrap;
-        }
-
-        .btn {
-            padding: 10px 24px;
-            border: 1px solid var(--border-color);
-            border-radius: 6px;
-            font-size: 14px;
-            font-weight: 500;
-            cursor: pointer;
-            transition: background 0.15s ease;
-            display: flex;
+        /* 左上角 {} 徽标：输入框和结果区都为空时点击填充示例数据 */
+        .logo-trigger {
+            width: 28px;
+            height: 28px;
+            flex: none;
+            display: inline-flex;
             align-items: center;
-            gap: 6px;
+            justify-content: center;
+            border: 1px solid color-mix(in srgb, var(--accent) 25%, var(--line));
+            border-radius: 8px;
+            background: var(--accent-soft);
+            color: var(--accent);
+            font-family: var(--font-mono);
+            font-size: 13px;
+            font-weight: 700;
+            letter-spacing: -0.03em;
+            text-indent: -0.03em;
+            line-height: 1;
+            cursor: pointer;
+            transition: transform 0.14s ease, background 0.14s ease;
         }
 
-        .btn-primary {
-            background: var(--btn-primary-bg);
-            color: white;
-            border-color: var(--btn-primary-bg);
+        .logo-trigger:hover {
+            transform: translateY(-1px);
+            background: color-mix(in srgb, var(--accent) 22%, transparent);
         }
 
-        .btn-primary:hover {
-            background: var(--btn-primary-hover);
-            border-color: var(--btn-primary-hover);
+        /* 输入框或结果区有内容时点击不会填充，徽标不再显示可点击的样子 */
+        :root:has(#input:not(:placeholder-shown)) .logo-trigger,
+        :root:has(#output:not(:empty)) .logo-trigger {
+            cursor: default;
+            transform: none;
+            background: var(--accent-soft);
         }
 
-        .btn-secondary {
-            background: var(--btn-secondary-bg);
-            color: var(--btn-secondary-text);
+        .brand-title {
+            min-width: 0;
+            overflow: hidden;
+            text-overflow: ellipsis;
+            font-size: 16px;
+            font-weight: 600;
         }
 
-        .btn-secondary:hover {
-            background: var(--btn-secondary-hover);
+        .brand-sub {
+            margin-left: 2px;
+            padding-left: 11px;
+            border-left: 1px solid var(--line-strong);
+            color: var(--text-3);
+            font-size: 12px;
+            font-weight: 400;
         }
 
-        .btn-danger {
-            background: #ef4444;
-            color: white;
+        .topbar-spacer {
+            flex: 1;
         }
 
-        .btn-danger:hover {
-            background: #dc2626;
+        .kbd-hint {
+            display: inline-flex;
+            align-items: center;
+            gap: 5px;
+            color: var(--text-3);
+            font-size: 11.5px;
+            white-space: nowrap;
+        }
+
+        .kbd {
+            padding: 2px 6px;
+            border: 1px solid var(--line-strong);
+            border-radius: 5px;
+            background: var(--surface);
+            color: var(--text-2);
+            font-family: var(--font-mono);
+            font-size: 10.5px;
+        }
+
+        /* ==== 深浅色与语言切换：39×36 触发按钮 + 下方 6px 的三选一菜单，样式与 ServerHub dashboard.html 一致 ==== */
+        .preference-control {
+            position: relative;
+            width: 39px;
+            height: 36px;
+            flex: none;
+        }
+
+        .preference-trigger {
+            width: 100%;
+            height: 36px;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            border: 1px solid var(--line-strong);
+            border-radius: 10px;
+            background: var(--surface);
+            cursor: pointer;
+            box-shadow: 0 1px 2px rgba(0, 0, 0, 0.03);
+        }
+
+        .preference-trigger:hover {
+            color: var(--accent);
+            background: var(--accent-soft);
+        }
+
+        .trigger-icon {
+            width: 100%;
+            height: 100%;
+            display: none;
+            place-items: center;
+        }
+
+        #theme-control[data-value="auto"] .theme-icon-auto,
+        #theme-control[data-value="light"] .theme-icon-light,
+        #theme-control[data-value="dark"] .theme-icon-dark,
+        #language-control[data-value="auto"] .language-icon-auto,
+        #language-control[data-value="zh-CN"] .language-icon-zh,
+        #language-control[data-value="en"] .language-icon-en {
+            display: grid;
+        }
+
+        .auto-glyph {
+            font-size: 20px;
+            font-weight: 500;
+            line-height: 1;
+        }
+
+        .language-icon-zh {
+            font-size: 14px;
+            font-weight: 600;
+            line-height: 1;
+        }
+
+        .language-icon-en {
+            padding-top: 1px;
+            font-size: 10px;
+            font-weight: 600;
+            letter-spacing: -0.02em;
+            line-height: 1;
+        }
+
+        .preference-menu {
+            position: absolute;
+            top: calc(100% + 6px);
+            right: 0;
+            z-index: 20;
+            min-width: 160px;
+            padding: 5px;
+            border: 1px solid var(--line-strong);
+            border-radius: 12px;
+            background: var(--surface);
+            box-shadow: var(--shadow-raised);
+        }
+
+        .preference-option {
+            width: 100%;
+            min-height: 34px;
+            padding: 7px 9px;
+            display: grid;
+            grid-template-columns: 18px 18px 1fr;
+            align-items: center;
+            gap: 7px;
+            border: 0;
+            border-radius: 8px;
+            color: var(--text);
+            background: transparent;
+            cursor: pointer;
+            font-size: 13px;
+            font-weight: 500;
+            text-align: left;
+        }
+
+        .preference-option:hover,
+        .preference-option[aria-pressed="true"] {
+            background: var(--accent-soft);
+        }
+
+        .preference-option>svg,
+        .option-glyph {
+            justify-self: center;
+        }
+
+        .preference-check {
+            color: var(--accent);
+            opacity: 0;
+        }
+
+        .preference-option[aria-pressed="true"] .preference-check {
+            opacity: 1;
+        }
+
+        .option-glyph {
+            display: grid;
+            place-items: center;
+            font-size: 12px;
+            font-weight: 600;
+            line-height: 1;
+        }
+
+        .option-glyph.auto-glyph {
+            font-size: 18px;
+        }
+
+        .option-glyph.language-zh {
+            font-size: 14px;
+        }
+
+        /* ==== 编辑区：左右两张独立圆角卡片，中间是透明的拖拽槽 ==== */
+        .container {
+            flex: 1;
+            min-height: 0;
+            padding-top: 16px;
+            padding-bottom: calc(18px + env(safe-area-inset-bottom, 0px));
+            display: flex;
+            flex-direction: column;
+            overflow-x: auto;
         }
 
         .editor-container {
             display: grid;
             grid-template-columns: 1fr auto 1fr;
-            gap: 0;
-            background: var(--bg-primary);
-            border-radius: 8px;
-            /* 修改间距 文本框四周间距改为 1.5 倍 (10px -> 15px) */
-            padding: 15px;
-            box-shadow: 0 1px 3px rgba(0, 0, 0, 0.08);
-            border: 1px solid var(--border-color);
             flex: 1;
             min-height: 0;
-            overflow: hidden;
-            min-width: var(--container-min-width, 716px);
-        }
-
-        body.layout-vertical .container {
-            min-height: 0;
+            min-width: var(--container-min-width, 600px);
         }
 
         body.layout-vertical .editor-container {
             grid-template-columns: 1fr;
-            grid-template-rows: minmax(var(--vertical-panel-min-height, 140px), 1fr) auto minmax(var(--vertical-panel-min-height, 140px), 1fr);
-            min-width: var(--vertical-container-min-width, 354px);
-            /* 确保两个面板都能显示最小高度：面板×2 + 分隔条(28px) + 内边距(30px) + 边框(2px) */
-            min-height: calc(var(--vertical-panel-min-height, 140px) * 2 + 60px);
-        }
-
-        body.layout-vertical .editor-panel {
-            min-width: 0;
-            min-height: var(--vertical-panel-min-height, 140px);
-        }
-
-        body.layout-vertical textarea,
-        body.layout-vertical .input-editor,
-        body.layout-vertical .output-wrapper {
-            min-height: 80px;
+            grid-template-rows: minmax(var(--vertical-panel-min-height, 204px), 1fr) auto minmax(var(--vertical-panel-min-height, 204px), 1fr);
+            min-width: var(--vertical-container-min-width, 292px);
+            /* 确保两个面板都能显示最小高度：面板×2 + 分隔条(14px) */
+            min-height: calc(var(--vertical-panel-min-height, 204px) * 2 + 14px);
         }
 
         .editor-panel {
             display: flex;
             flex-direction: column;
-            min-width: var(--panel-min-width, 334px);
+            min-width: var(--panel-min-width, 292px);
             min-height: 0;
-            overflow: hidden;
             max-width: 100%;
             max-height: 100%;
+            overflow: hidden;
+            border: 1px solid var(--line);
+            border-radius: 15px;
+            /* 工具栏按面板自身宽度决定换行，见下方 @container panel */
+            container: panel / inline-size;
+            background: var(--surface);
+            box-shadow: var(--shadow-card);
         }
 
-        #rightPanel {
-            background: var(--bg-secondary);
-            /* 边框的圆角由标题栏和结果区画，这层背景也要按同样的圆角裁掉，否则四个角会露出直角底色 */
-            border-radius: 8px;
+        body.layout-vertical .editor-panel {
+            min-width: 0;
+            min-height: var(--vertical-panel-min-height, 204px);
         }
 
-        /* 拖拽分隔条样式 */
+        body.layout-vertical #input,
+        body.layout-vertical .input-editor,
+        body.layout-vertical .output-shell,
+        body.layout-vertical .output-wrapper {
+            min-height: 80px;
+        }
+
+        .panel-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            gap: 10px;
+            padding: 10px 14px;
+            border-bottom: 1px solid var(--line);
+            background: var(--surface-soft);
+            flex-shrink: 0;
+        }
+
+        .panel-title-group {
+            min-width: 0;
+            display: flex;
+            align-items: center;
+            gap: 8px;
+        }
+
+        .panel-title {
+            flex: none;
+            color: var(--text);
+            font-size: 13.5px;
+            font-weight: 650;
+            line-height: 20px;
+            white-space: nowrap;
+        }
+
+        /* 字符数、行数胶囊 */
+        .panel-info {
+            min-width: 0;
+            overflow: hidden;
+            text-overflow: ellipsis;
+            padding: 2px 8px;
+            border-radius: 999px;
+            background: color-mix(in srgb, var(--text) 6%, transparent);
+            color: var(--text-3);
+            font-size: 11.5px;
+            font-variant-numeric: tabular-nums;
+            white-space: nowrap;
+        }
+
+        /* 工具栏：一行放不下时按组整体换行；面板最小宽度保证每一组都放得下（数值见脚本里的 layoutConfig） */
+        .panel-toolbar {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            flex-wrap: wrap;
+            gap: 6px 8px;
+            padding: 7px 12px;
+            border-bottom: 1px solid var(--line);
+            background: var(--surface);
+            flex-shrink: 0;
+        }
+
+        .toolbar-group {
+            display: flex;
+            align-items: center;
+            /* 只在字体比实测时更宽等意外情况下才会用到：宁可组内折行，也不要按钮被面板裁掉 */
+            flex-wrap: wrap;
+            gap: 6px;
+        }
+
+        /* 两栏等宽时，结果区工具栏（两侧里较宽的一个）一行放不下，两侧就同时按组拆成两行，输入区和结果区的顶边保持对齐。
+           阈值 = 结果区工具栏单行宽度（macOS 系统字体实测）+ 2px 余量：中文 416.5 + 内边距 24 = 440.5，英文 500 + 24 = 524 */
+        @container panel (width < 443px) {
+            :root[lang="zh-CN"] .toolbar-group {
+                flex-basis: 100%;
+            }
+        }
+
+        @container panel (width < 526px) {
+            :root[lang="en"] .toolbar-group {
+                flex-basis: 100%;
+            }
+        }
+
+        /* 面板变窄时（窄屏上下布局，或 iPhone 横屏两侧有安全区时的左右布局）：英文的缩进分段控件与「Collapse All」并排放不下（334.7 + 24 = 358.7），先隐藏分段控件前的「Indent」标签 */
+        @container panel (width < 359px) {
+            :root[lang="en"] .indent-label {
+                display: none;
+            }
+        }
+
+        /* 按钮主次：格式化用主色实心，其余为描边次级按钮，清空悬停时转为危险色 */
+        .btn {
+            height: 30px;
+            padding: 0 11px;
+            flex: none;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            gap: 6px;
+            border: 1px solid var(--line-strong);
+            border-radius: 9px;
+            background: var(--surface);
+            color: var(--text-2);
+            cursor: pointer;
+            font-size: 12.5px;
+            font-weight: 560;
+            line-height: 1;
+            white-space: nowrap;
+            transition: color 0.14s ease, background 0.14s ease, border-color 0.14s ease;
+        }
+
+        .btn .inline-icon {
+            width: 14px;
+            height: 14px;
+        }
+
+        .btn:hover:not(:disabled) {
+            color: var(--accent);
+            border-color: color-mix(in srgb, var(--accent) 36%, var(--line-strong));
+            background: var(--accent-soft);
+        }
+
+        .btn:disabled {
+            opacity: 0.42;
+            cursor: not-allowed;
+        }
+
+        .btn-primary {
+            border-color: transparent;
+            background: var(--accent);
+            color: var(--accent-text);
+            font-weight: 620;
+        }
+
+        .btn-primary:hover:not(:disabled) {
+            border-color: transparent;
+            background: var(--accent-pressed);
+            color: var(--accent-text);
+        }
+
+        .btn-danger-hover:hover:not(:disabled) {
+            color: var(--danger);
+            border-color: color-mix(in srgb, var(--danger) 30%, var(--line));
+            background: var(--danger-soft);
+        }
+
+        /* 缩进：分段控件，替代原生 select；当前值存在隐藏的 #indent 里 */
+        .indent-selector {
+            height: 30px;
+            padding: 2px;
+            flex: none;
+            display: inline-flex;
+            align-items: center;
+            gap: 2px;
+            border: 1px solid var(--line-strong);
+            border-radius: 9px;
+            background: var(--surface-soft);
+        }
+
+        .indent-label {
+            padding: 0 6px 0 8px;
+            color: var(--text-3);
+            font-size: 11.5px;
+            white-space: nowrap;
+            user-select: none;
+            -webkit-user-select: none;
+        }
+
+        .indent-opt {
+            height: 24px;
+            padding: 0 8px;
+            border: 0;
+            border-radius: 7px;
+            background: transparent;
+            color: var(--text-2);
+            cursor: pointer;
+            font-size: 11.5px;
+            font-weight: 560;
+            line-height: 1;
+            white-space: nowrap;
+            transition: color 0.12s ease, background 0.12s ease;
+        }
+
+        .indent-opt:hover {
+            color: var(--text);
+        }
+
+        .indent-opt[aria-pressed="true"] {
+            background: var(--surface);
+            color: var(--accent);
+            font-weight: 660;
+            box-shadow: 0 1px 2px rgba(0, 0, 0, 0.06);
+        }
+
+        /* 拖拽分隔条：透明槽 + 胶囊手柄，悬停或拖动时手柄变为主色 */
         .resizer {
-            background: var(--resizer-bg);
-            transition: background 0.2s;
             display: flex;
             align-items: center;
             justify-content: center;
             flex-shrink: 0;
-        }
-
-        .resizer:hover {
-            background: var(--resizer-hover);
-        }
-
-        .resizer.dragging {
-            background: var(--resizer-dragging);
+            touch-action: none;
+            user-select: none;
+            -webkit-user-select: none;
         }
 
         .resizer-h {
-            width: 12px;
+            width: 16px;
             cursor: col-resize;
-            margin: 0 8px;
-            border-radius: 4px;
         }
 
         .resizer-v {
-            height: 12px;
+            height: 14px;
             cursor: row-resize;
-            margin: 8px 0;
-            border-radius: 4px;
             display: none;
         }
 
         .resizer-handle {
             width: 4px;
             height: 40px;
-            background: var(--resizer-handle);
-            border-radius: 2px;
+            border-radius: 999px;
+            background: var(--line-strong);
+            transition: background 0.15s ease, transform 0.15s ease;
         }
 
         .resizer-v .resizer-handle {
             width: 40px;
             height: 4px;
+        }
+
+        .resizer-h:hover .resizer-handle,
+        .resizer-h.dragging .resizer-handle {
+            background: var(--accent);
+            transform: scaleY(1.2);
+        }
+
+        .resizer-v:hover .resizer-handle,
+        .resizer-v.dragging .resizer-handle {
+            background: var(--accent);
+            transform: scaleX(1.2);
         }
 
         body.layout-vertical .resizer-h {
@@ -451,96 +799,12 @@
             display: flex;
         }
 
-        .panel-header {
-            display: flex;
-            justify-content: space-between;
-            align-items: center;
-            padding: 6px 8px 3px 8px;
-            background: var(--bg-secondary);
-            border-radius: 8px 8px 0 0;
-            border: 1px solid var(--border-color);
-            border-bottom: none;
-            flex-shrink: 0;
-        }
-
-        .input-toolbar {
-            display: flex;
-            justify-content: space-between;
-            padding: 2px 8px 4px 8px;
-            background: var(--bg-secondary);
-            border: 1px solid var(--border-color);
-            border-top: none;
-            border-bottom: none;
-            flex-shrink: 0;
-        }
-
-        /* 修改间距 新增工具栏分组样式 */
-        .toolbar-group {
-            display: flex;
-            /* 修改间距 按钮横向间距缩小一半 (12px -> 6px) */
-            gap: 6px;
-            align-items: stretch;
-        }
-
-        .output-toolbar {
-            display: flex;
-            justify-content: space-between;
-            padding: 2px 8px 4px 8px;
-            background: var(--bg-secondary);
-            border: 1px solid var(--border-color);
-            border-top: none;
-            border-bottom: none;
-            flex-shrink: 0;
-        }
-
-        .panel-title {
-            font-weight: 600;
-            color: var(--text-primary);
-            font-size: 14px;
-        }
-
-        .panel-info {
-            font-size: 12px;
-            color: var(--text-secondary);
-        }
-
-        .panel-actions {
-            display: flex;
-            gap: 8px;
-            align-items: center;
-        }
-
-        textarea {
-            width: 100%;
-            /* 修改间距 文本框内部间距改为 1.5 倍 (8px -> 12px) */
-            padding: 12px;
-            border: 1px solid var(--border-color);
-            border-radius: 0 0 8px 8px;
-            font-family: 'Monaco', 'Menlo', 'Ubuntu Mono', monospace;
-            font-size: 13px;
-            line-height: 21px;
-            resize: none;
-            outline: none;
-            transition: border-color 0.2s;
-            flex: 1;
-            min-height: 0;
-            overflow: auto;
-            box-sizing: border-box;
-            background: var(--bg-input);
-            color: var(--text-primary);
-        }
-
-        textarea:focus {
-            border-color: var(--btn-primary-bg);
-        }
-
-        /* 输入框：背后叠一层镜像层画行号和错误标记。两层的盒子、字体、换行规则必须完全一致，折行位置才能对齐 */
+        /* ==== 输入框：背后叠一层镜像层画行号和错误标记。两层的盒子、字体、换行规则必须完全一致，折行位置才能对齐 ==== */
         .input-editor {
             position: relative;
             flex: 1;
             min-height: 0;
-            border-radius: 0 0 8px 8px;
-            background: var(--bg-input);
+            background: var(--input-bg);
             --input-ln-width: calc(var(--input-ln-digits, 2) * 1ch + 22px);
         }
 
@@ -552,7 +816,9 @@
             width: 100%;
             height: 100%;
             padding: 12px 12px 12px var(--input-ln-width);
-            font-family: 'Monaco', 'Menlo', 'Ubuntu Mono', monospace;
+            border: 1px solid transparent;
+            border-radius: 0 0 14px 14px;
+            font-family: var(--font-mono);
             font-size: 13px;
             font-weight: 400;
             font-style: normal;
@@ -568,22 +834,37 @@
 
         #input {
             z-index: 1;
+            display: block;
+            resize: none;
+            outline: none;
+            overflow: auto;
             background: transparent;
+            color: var(--text);
+            transition: border-color 0.15s ease;
+        }
+
+        #input:focus {
+            border-color: color-mix(in srgb, var(--accent) 55%, transparent);
+        }
+
+        #input::placeholder {
+            color: var(--text-3);
+            opacity: 1;
         }
 
         .input-backdrop {
             z-index: 0;
             overflow: hidden;
-            border: 1px solid transparent;
-            border-radius: 0 0 8px 8px;
             color: transparent;
             pointer-events: none;
             user-select: none;
             -webkit-user-select: none;
             /* 滚动位置由脚本跟随输入框设置，不需要滚动锚定；开着的话大文本滚动后每次重排都要从头遍历行找锚点 */
             overflow-anchor: none;
-            /* 行号栏与正文之间的分隔线 */
-            background: linear-gradient(var(--border-color), var(--border-color)) no-repeat calc(var(--input-ln-width) - 8px) 0 / 1px 100%;
+            /* 行号栏：底色 + 与正文之间的分隔线 */
+            background:
+                linear-gradient(var(--line), var(--line)) no-repeat calc(var(--input-ln-width) - 8px) 0 / 1px 100%,
+                linear-gradient(var(--gutter-bg), var(--gutter-bg)) no-repeat 0 0 / calc(var(--input-ln-width) - 8px) 100%;
         }
 
         /* 留出余量，保证镜像层总能和输入框滚到同一位置 */
@@ -598,7 +879,7 @@
         }
 
         .bd-line.is-error {
-            background: var(--error-line-bg);
+            background: var(--err-line);
         }
 
         /* 行号只为可见范围附近的行生成，按对应行的位置绝对定位，大文本增删行时不用重排全部行号 */
@@ -615,144 +896,120 @@
             padding-right: 14px;
             text-align: right;
             white-space: nowrap;
-            color: var(--line-number-color);
+            color: var(--ln-color);
         }
 
         /* 行号只变色不加粗：等宽字体缺粗体时浏览器会合成粗体，有的浏览器（如 Firefox）会因此加宽字符，行号就对不齐了 */
         .bd-num.is-error {
-            color: var(--error-text);
+            color: var(--danger);
         }
 
-        /* 出错处：输入框镜像层和报错面板共用 */
+        /* 出错处：输入框镜像层和报错卡片共用 */
         .err-mark {
-            background: var(--error-mark-bg);
-            border-radius: 2px;
+            background: var(--err-mark);
+            border-radius: 3px;
             text-decoration: underline;
-            text-decoration-color: var(--error-text);
+            text-decoration-color: var(--danger);
             text-decoration-thickness: 2px;
             text-underline-offset: 3px;
         }
 
-        .output-wrapper {
-            width: 100%;
-            /* 修改间距 文本框内部间距改为 1.5 倍 (8px -> 12px) */
-            padding: 12px;
-            border: 1px solid var(--border-color);
-            border-radius: 0 0 8px 8px;
-            font-family: 'Monaco', 'Menlo', 'Ubuntu Mono', monospace;
-            font-size: 13px;
-            line-height: 21px;
-            overflow: auto;
-            background: var(--bg-secondary);
-            box-sizing: border-box;
+        /* ==== 结果区 ==== */
+        .output-shell {
+            position: relative;
             flex: 1;
             min-height: 0;
-            color: var(--text-primary);
-        }
-
-        .output-wrapper:empty::before {
-            content: attr(data-placeholder);
-            color: var(--placeholder-color);
-        }
-
-        /* Toast 提示样式 */
-        .toast {
-            position: fixed;
-            top: 20px;
-            left: 50%;
-            transform: translateX(-50%) translateY(-100px);
-            padding: 12px 24px;
-            border-radius: 6px;
-            font-size: 14px;
-            font-weight: 500;
-            z-index: 9999;
-            opacity: 0;
-            transition: all 0.3s ease;
-            box-shadow: 0 1px 3px rgba(0, 0, 0, 0.1);
-            /* 带位置的报错文字较长，按视口宽度换行 */
-            width: max-content;
-            max-width: calc(100vw - 40px);
-            overflow-wrap: break-word;
-        }
-
-        .toast.show {
-            transform: translateX(-50%) translateY(0);
-            opacity: 1;
-        }
-
-        .toast.success {
-            background: #ecfdf5;
-            color: #065f46;
-            border: 1px solid #a7f3d0;
-        }
-
-        .toast.error {
-            background: #fef2f2;
-            color: #991b1b;
-            border: 1px solid #fecaca;
-        }
-
-        .indent-selector {
             display: flex;
+            flex-direction: column;
+            background: var(--output-bg);
+            container-type: size;
+        }
+
+        .output-wrapper {
+            flex: 1;
+            min-height: 0;
+            width: 100%;
+            padding: 12px;
+            overflow: auto;
+            color: var(--text);
+            font-family: var(--font-mono);
+            font-size: 13px;
+            line-height: 21px;
+        }
+
+        /* 空状态引导：结果区为空时显示；输入框有内容时不再提示点 {} 填充示例 */
+        .output-empty {
+            position: absolute;
+            inset: 0;
+            display: none;
+            flex-direction: column;
             align-items: center;
-            gap: 6px;
-            background: var(--small-btn-bg);
-            padding: 4px 5px;
-            border-radius: 4px;
-            border: none;
-            box-sizing: border-box;
-            height: 24px;
+            justify-content: safe center;
+            gap: 10px;
+            padding: 24px;
+            overflow: hidden;
+            color: var(--text-3);
+            text-align: center;
+            pointer-events: none;
         }
 
-        .indent-selector label {
-            font-size: 12px;
-            color: var(--small-btn-text);
-            font-weight: normal;
-            line-height: 1;
-        }
-
-        .indent-selector select {
-            padding: 0px 4px;
-            border: 1px solid var(--select-border);
-            border-radius: 3px;
-            font-size: 12px;
-            outline: none;
-            background: var(--select-bg);
-            color: var(--select-text);
-            cursor: pointer;
-            line-height: 1;
-            height: auto;
-            font-weight: normal;
-        }
-
-        .indent-selector select:hover {
-            border-color: var(--select-hover);
-        }
-
-        .small-btn {
-            /* 修改间距 按钮内间距缩小一半 (4px 10px -> 4px 5px) */
-            padding: 4px 5px;
-            font-size: 12px;
-            background: var(--small-btn-bg);
-            color: var(--small-btn-text);
-            border: none;
-            border-radius: 4px;
-            cursor: pointer;
-            transition: background 0.15s;
+        #output:empty+.output-empty {
             display: flex;
-            align-items: center;
-            justify-content: center;
-            box-sizing: border-box;
-            height: 24px;
         }
 
-        .small-btn:hover {
-            background: var(--small-btn-hover);
+        .output-empty-icon {
+            width: 40px;
+            height: 40px;
+            flex: none;
+            display: grid;
+            place-items: center;
+            border: 1px solid var(--line);
+            border-radius: 11px;
+            background: var(--surface);
+            box-shadow: var(--shadow-card);
+            color: var(--accent);
+            font-family: var(--font-mono);
+            font-size: 15.5px;
+            font-weight: 700;
+            letter-spacing: -0.03em;
+            text-indent: -0.03em;
         }
 
-        /* JSON 语法高亮样式 */
+        .output-empty-title {
+            color: var(--text);
+            font-size: 13.5px;
+            font-weight: 650;
+        }
+
+        .output-empty-hint {
+            max-width: 260px;
+            font-size: 12.5px;
+            line-height: 1.55;
+            text-wrap: balance;
+        }
+
+        :root:has(#input:not(:placeholder-shown)) .output-empty-sample {
+            display: none;
+        }
+
+        /* 结果区很矮时（上下布局把面板拖到最小）去掉图标、收紧间距，让文字尽量放得下 */
+        @container (max-height: 180px) {
+            .output-empty {
+                gap: 6px;
+                padding: 12px;
+            }
+
+            .output-empty-icon {
+                display: none;
+            }
+        }
+
+        /* ==== JSON 语法高亮 ==== */
         .CodeContainer {
             margin: 0;
+            font-family: inherit;
+            font-size: inherit;
+            line-height: inherit;
             white-space: pre-wrap;
             word-wrap: break-word;
             word-break: break-all;
@@ -764,7 +1021,7 @@
         .CodeContainer.has-ln {
             --ln-width: calc(var(--ln-digits, 2) * 1ch + 22px);
             padding-left: var(--ln-width);
-            background: linear-gradient(var(--border-color), var(--border-color)) no-repeat calc(var(--ln-width) - 8px) 0 / 1px 100%;
+            background: linear-gradient(var(--line), var(--line)) no-repeat calc(var(--ln-width) - 8px) 0 / 1px 100%;
         }
 
         .CodeContainer .ln {
@@ -774,8 +1031,9 @@
             margin-left: calc(-1 * var(--ln-width));
             padding-right: 14px;
             text-align: right;
-            color: var(--line-number-color);
+            color: var(--ln-color);
             font-weight: normal;
+            font-style: normal;
             user-select: none;
             -webkit-user-select: none;
         }
@@ -784,193 +1042,108 @@
             content: attr(data-n);
         }
 
-        /* 格式化出错时结果区显示的报错 */
-        .json-error {
-            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
-            font-size: 14px;
-            line-height: 1.6;
-            color: var(--text-primary);
-        }
-
-        .json-error-head {
-            display: flex;
-            align-items: center;
-            flex-wrap: wrap;
-            gap: 4px 10px;
-        }
-
-        .json-error-title {
-            color: var(--error-text);
-            font-weight: 600;
-        }
-
-        .json-error-pos {
-            color: var(--text-secondary);
-            font-size: 13px;
-        }
-
-        .json-error-head .small-btn {
-            margin-left: auto;
-        }
-
-        .json-error-msg {
-            margin: 6px 0 10px;
-            overflow-wrap: break-word;
-        }
-
-        /* 片段不折行，放不下时横向滚动：^ 单独占一行，出错行一折行就对不准；grid 让各行一样宽，滚动时底色不断 */
-        .json-error-snippet {
-            display: grid;
-            overflow-x: auto;
-            font-family: 'Monaco', 'Menlo', 'Ubuntu Mono', monospace;
-            font-size: 13px;
-            line-height: 21px;
-            padding: 6px 0;
-            border: 1px solid var(--border-color);
-            border-radius: 6px;
-            background: var(--bg-primary);
-        }
-
-        .je-row {
-            display: flex;
-        }
-
-        .je-row.is-error {
-            background: var(--error-line-bg);
-        }
-
-        .je-ln {
-            flex: 0 0 auto;
-            width: calc(var(--je-digits, 2) * 1ch + 22px);
-            padding-right: 12px;
-            text-align: right;
-            color: var(--line-number-color);
-            user-select: none;
-            -webkit-user-select: none;
-        }
-
-        .je-row.is-error .je-ln {
-            color: var(--error-text);
-        }
-
-        .je-code {
-            flex: 1 0 auto;
-            padding-right: 12px;
-            white-space: pre;
-        }
-
-        .je-caret-row {
-            user-select: none;
-            -webkit-user-select: none;
-        }
-
-        /* 只给 ^ 本身加粗：垫在前面的文字一旦加粗，在合成粗体会加宽字符的浏览器里就和出错行对不准了 */
-        .je-caret {
-            color: var(--error-text);
-            font-weight: bold;
-        }
-
-        .je-pad {
-            visibility: hidden;
-        }
-
         .ObjectBrace {
-            color: var(--syntax-brace-obj);
-            font-weight: bold;
+            color: var(--syn-brace);
+            font-weight: 700;
         }
 
         .ArrayBrace {
-            color: var(--syntax-brace-arr);
-            font-weight: bold;
+            color: var(--syn-arr);
+            font-weight: 700;
         }
 
         .PropertyName {
-            color: var(--syntax-key);
-            font-weight: bold;
+            color: var(--syn-key);
+            font-weight: 600;
         }
 
         .String {
-            color: var(--syntax-string);
+            color: var(--syn-str);
         }
 
         .Number {
-            color: var(--syntax-number);
+            color: var(--syn-num);
         }
 
         .Boolean {
-            color: var(--syntax-boolean);
+            color: var(--syn-bool);
+            font-weight: 600;
         }
 
         .Null {
-            color: var(--syntax-null);
+            color: var(--syn-null);
+            font-style: italic;
         }
 
         .Comma {
-            color: var(--syntax-comma);
-            font-weight: bold;
+            color: var(--syn-comma);
         }
 
-        /* 折叠图标样式 */
-        .collapse-icon {
-            cursor: pointer;
-            user-select: none;
-            display: inline-block;
-            width: 16px;
-            height: 16px;
-            text-align: center;
-            line-height: 16px;
-            font-size: 12px;
-            color: var(--collapse-icon-color);
-            background: var(--collapse-icon-bg);
-            border-radius: 3px;
-            margin-right: 4px;
-            vertical-align: middle;
-            transition: all 0.15s;
-        }
-
-        .collapse-icon:hover {
-            background: var(--collapse-icon-hover);
-        }
-
+        /* 节点工具：折叠、局部复制按钮与计数角标 */
+        .collapse-icon,
         .copy-icon {
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            height: 17px;
+            min-width: 17px;
+            padding: 0 4px;
+            margin-right: 3px;
+            border: 1px solid var(--line);
+            border-radius: 4px;
+            background: var(--surface);
+            color: var(--text-3);
+            font-family: var(--font-sans);
+            font-size: 10.5px;
+            font-style: normal;
+            font-weight: 400;
+            line-height: 1;
+            vertical-align: middle;
             cursor: pointer;
             user-select: none;
-            display: inline-block;
-            width: 16px;
-            height: 16px;
-            text-align: center;
-            line-height: 16px;
-            font-size: 10px;
-            color: var(--collapse-icon-color);
-            background: var(--collapse-icon-bg);
-            border-radius: 3px;
-            margin-right: 4px;
-            vertical-align: middle;
-            transition: all 0.15s;
-            font-style: normal;
+            -webkit-user-select: none;
+            transition: color 0.14s ease, background 0.14s ease, border-color 0.14s ease;
         }
 
+        .collapse-icon {
+            margin-left: 5px;
+        }
+
+        .collapse-icon:hover,
         .copy-icon:hover {
-            background: var(--collapse-icon-hover);
+            color: var(--accent);
+            border-color: var(--accent);
+            background: var(--accent-soft);
+        }
+
+        .collapse-icon.collapsed {
+            color: var(--accent);
+            border-color: color-mix(in srgb, var(--accent) 40%, var(--line));
         }
 
         .copy-icon.copied {
-            color: #16a34a;
+            color: var(--ok);
+            border-color: color-mix(in srgb, var(--ok) 40%, var(--line));
         }
 
         .count-badge {
-            user-select: none;
-            display: inline-block;
-            height: 16px;
-            line-height: 16px;
-            font-size: 10px;
-            color: var(--collapse-icon-color);
-            background: var(--collapse-icon-bg);
-            border-radius: 3px;
-            margin-right: 4px;
-            padding: 0 5px;
-            vertical-align: middle;
+            display: inline-flex;
+            align-items: center;
+            height: 17px;
+            padding: 0 6px;
+            margin-right: 5px;
+            border-radius: 999px;
+            background: color-mix(in srgb, var(--text) 6%, transparent);
+            color: var(--text-3);
+            font-family: var(--font-sans);
+            font-size: 10.5px;
             font-style: normal;
+            font-weight: 400;
+            font-variant-numeric: tabular-nums;
+            line-height: 1;
+            vertical-align: middle;
+            user-select: none;
+            -webkit-user-select: none;
         }
 
         .json-link {
@@ -981,7 +1154,7 @@
             text-decoration: underline;
             cursor: pointer;
             border-radius: 2px;
-            background: var(--small-btn-bg);
+            background: var(--accent-soft);
         }
 
         .collapsible {
@@ -993,7 +1166,7 @@
         }
 
         .ellipsis {
-            color: #999;
+            color: var(--text-3);
             font-style: italic;
             display: none;
         }
@@ -1002,112 +1175,362 @@
             display: inline;
         }
 
-        .header-controls {
-            position: fixed;
-            top: 20px;
-            right: 20px;
-            display: flex;
-            gap: 10px;
-            z-index: 100;
+        /* ==== 格式化出错时结果区显示的报错卡片 ==== */
+        .json-error {
+            padding: 16px 18px;
+            border: 1px solid color-mix(in srgb, var(--danger) 28%, var(--line));
+            border-left: 3px solid var(--danger);
+            border-radius: 12px;
+            background: var(--surface);
+            color: var(--text);
+            font-family: var(--font-sans);
+            font-size: 14px;
+            line-height: 1.55;
         }
 
-        .theme-toggle,
-        .lang-toggle {
-            height: 40px;
-            width: 40px;
-            padding: 0;
-            border-radius: 8px;
-            background: var(--bg-primary);
-            border: 1px solid var(--border-color);
-            box-shadow: 0 1px 2px rgba(0, 0, 0, 0.06);
-            color: var(--text-primary);
-            font-size: 18px;
-            cursor: pointer;
+        .json-error-head {
             display: flex;
             align-items: center;
-            justify-content: center;
-            transition: background 0.15s;
+            flex-wrap: wrap;
+            gap: 6px 10px;
         }
 
-        .theme-toggle:hover,
-        .lang-toggle:hover {
-            background: var(--btn-secondary-hover);
+        .json-error-title {
+            padding: 2px 9px;
+            border-radius: 999px;
+            background: var(--danger-soft);
+            color: var(--danger);
+            font-size: 12px;
+            font-weight: 650;
+            line-height: 1.5;
+        }
+
+        .json-error-pos {
+            color: var(--text-2);
+            font-size: 13px;
+            font-weight: 600;
+        }
+
+        .json-error-head .btn {
+            height: 28px;
+            margin-left: auto;
+        }
+
+        .json-error-msg {
+            margin: 9px 0 13px;
+            font-size: 14px;
+            line-height: 1.55;
+            overflow-wrap: break-word;
+        }
+
+        /* 片段不折行，放不下时横向滚动：^ 单独占一行，出错行一折行就对不准；grid 让各行一样宽，滚动时底色不断 */
+        .json-error-snippet {
+            display: grid;
+            overflow-x: auto;
+            padding: 8px 0;
+            border: 1px solid var(--line);
+            border-radius: 9px;
+            background: var(--surface-soft);
+            font-family: var(--font-mono);
+            font-size: 12.5px;
+            line-height: 21px;
+        }
+
+        .je-row {
+            display: flex;
+        }
+
+        .je-row.is-error {
+            background: var(--err-line);
+        }
+
+        .je-ln {
+            flex: 0 0 auto;
+            width: calc(var(--je-digits, 2) * 1ch + 22px);
+            padding-right: 12px;
+            text-align: right;
+            color: var(--ln-color);
+            user-select: none;
+            -webkit-user-select: none;
+        }
+
+        .je-row.is-error .je-ln {
+            color: var(--danger);
+        }
+
+        .je-code {
+            flex: 1 0 auto;
+            padding-right: 14px;
+            white-space: pre;
+        }
+
+        .je-caret-row {
+            user-select: none;
+            -webkit-user-select: none;
+        }
+
+        /* 只给 ^ 本身加粗：垫在前面的文字一旦加粗，在合成粗体会加宽字符的浏览器里就和出错行对不准了 */
+        .je-caret {
+            color: var(--danger);
+            font-weight: bold;
+        }
+
+        .je-pad {
+            visibility: hidden;
+        }
+
+        /* ==== Toast：可见区顶部居中的浮层，叠在顶栏上，左侧圆点区分成功（绿）与出错（红）。
+           位置按可视视口算：iOS 聚焦输入框时会放大页面、再把页面推上去露出输入框，只按布局视口定位的 fixed 浮层
+           放在顶部或底部都会落到可见区外，粘贴后自动格式化的提示就看不到。
+           --toast-vv-* 由 placeToast 按 visualViewport 写在提示元素上，取不到时退回布局视口 ==== */
+        .toast {
+            position: fixed;
+            left: var(--toast-vv-center, 50%);
+            top: calc(var(--toast-vv-top, 0px) + 8px + env(safe-area-inset-top, 0px));
+            z-index: 9999;
+            display: flex;
+            align-items: flex-start;
+            gap: 9px;
+            /* 带位置的报错文字较长，按可见区宽度换行 */
+            width: max-content;
+            max-width: min(calc(var(--toast-vv-width, 100vw) - 32px), 460px);
+            padding: 10px 15px 10px 13px;
+            border: 1px solid var(--line-strong);
+            border-radius: 11px;
+            color: var(--text);
+            background: var(--surface);
+            box-shadow: var(--shadow-raised);
+            font-size: 12.5px;
+            font-weight: 500;
+            line-height: 1.5;
+            /* 文字是 flex 容器里的匿名子项：break-word 不会缩小它的最小内容宽度，没有空格的长 token 会撑出边框，所以用 anywhere */
+            overflow-wrap: anywhere;
+            opacity: 0;
+            pointer-events: none;
+            transform: translate(-50%, -8px);
+            transition: opacity 180ms ease, transform 180ms ease;
+        }
+
+        .toast::before {
+            content: "";
+            flex: none;
+            width: 7px;
+            height: 7px;
+            margin-top: 6px;
+            border-radius: 50%;
+            background: var(--toast-tone, var(--accent));
+            box-shadow: 0 0 0 3px color-mix(in srgb, var(--toast-tone, var(--accent)) 16%, transparent);
+        }
+
+        .toast.show {
+            opacity: 1;
+            transform: translate(-50%, 0);
+        }
+
+        .toast.success {
+            --toast-tone: var(--ok);
+        }
+
+        .toast.error {
+            --toast-tone: var(--danger);
+            border-color: color-mix(in srgb, var(--danger) 32%, var(--line-strong));
+        }
+
+        /* ==== 窄屏 ==== */
+        @media (max-width: 820px) {
+
+            .brand-sub,
+            .kbd-hint {
+                display: none;
+            }
+        }
+
+        @media (max-width: 640px) {
+            :root {
+                --page-gutter: 12px;
+            }
+
+            .container {
+                padding-top: 12px;
+                padding-bottom: calc(12px + env(safe-area-inset-bottom, 0px));
+            }
+        }
+
+        /* 与 ServerHub 一致：系统要求减少动态效果时去掉过渡 */
+        @media (prefers-reduced-motion: reduce) {
+
+            *,
+            *::before,
+            *::after {
+                scroll-behavior: auto !important;
+                transition-duration: 0.01ms !important;
+            }
         }
     </style>
 </head>
 
 <body>
-    <div class="header-controls">
-        <button id="themeToggle" class="theme-toggle" onclick="toggleTheme()" title="切换主题 (自动/浅色/深色)">🌓</button>
-        <button id="langToggle" class="lang-toggle" onclick="toggleLang()" title="切换语言 (自动/中文/English)">🌐</button>
-    </div>
-    <div class="container">
-        <h1><span style="cursor:pointer" onclick="tryFillExample()" title="点击填充示例数据">{ }</span> <span
-                id="pageTitle">JSON 格式化工具</span></h1>
+    <svg class="icon-sprite" aria-hidden="true" focusable="false">
+        <symbol id="icon-sun" viewBox="0 0 24 24">
+            <circle cx="12" cy="12" r="4"></circle>
+            <path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"></path>
+        </symbol>
+        <symbol id="icon-moon" viewBox="0 0 24 24">
+            <path d="M20.7 13.1A8.5 8.5 0 1 1 10.9 3.3 6.6 6.6 0 0 0 20.7 13.1z"></path>
+        </symbol>
+        <symbol id="icon-language" viewBox="0 0 24 24">
+            <circle cx="12" cy="12" r="10"></circle>
+            <path d="M2 12h20"></path>
+            <path d="M12 2a15.3 15.3 0 0 1 0 20"></path>
+            <path d="M12 2a15.3 15.3 0 0 0 0 20"></path>
+        </symbol>
+        <symbol id="icon-sparkles" viewBox="0 0 24 24">
+            <path d="m12 3-1.6 4.1L6 9l4.4 1.9L12 15l1.6-4.1L18 9l-4.4-1.9z"></path>
+            <path d="m5 15-.8 2.2L2 18l2.2.8L5 21l.8-2.2L8 18l-2.2-.8z"></path>
+        </symbol>
+        <symbol id="icon-compress" viewBox="0 0 24 24">
+            <path d="M4 14h6v6M20 10h-6V4M14 10l7-7M3 21l7-7"></path>
+        </symbol>
+        <symbol id="icon-check" viewBox="0 0 24 24">
+            <path d="M20 6 9 17l-5-5"></path>
+        </symbol>
+        <symbol id="icon-copy" viewBox="0 0 24 24">
+            <rect width="14" height="14" x="8" y="8" rx="2"></rect>
+            <path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"></path>
+        </symbol>
+        <symbol id="icon-trash" viewBox="0 0 24 24">
+            <path d="M3 6h18M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"></path>
+        </symbol>
+    </svg>
 
-        <div class="editor-container" id="editorContainer">
-            <div class="editor-panel" id="leftPanel">
-                <div class="panel-header">
-                    <span class="panel-title" id="inputPanelTitle">待格式化 JSON</span>
-                    <span class="panel-info" id="inputInfo">0 字符</span>
+    <header class="topbar">
+        <div class="topbar-inner">
+            <div class="brand">
+                <button type="button" class="logo-trigger" id="logoTrigger" onclick="tryFillExample()" title="点击填充示例数据" aria-label="点击填充示例数据">{}</button>
+                <h1 class="brand-title" id="pageTitle" data-i18n="pageTitle">JSON 格式化工具</h1>
+                <span class="brand-sub" data-i18n="brandSub">本地解析 · 零上传</span>
+            </div>
+            <span class="topbar-spacer"></span>
+            <span class="kbd-hint">
+                <span class="kbd" id="kbdModifier">⌘</span><span class="kbd">↩</span>
+                <span data-i18n="btnFormat">格式化</span>
+            </span>
+
+            <div class="preference-control" id="theme-control" data-value="auto">
+                <button class="preference-trigger" id="theme-trigger" type="button" aria-label="色彩模式" aria-expanded="false">
+                    <span class="trigger-icon theme-icon-auto auto-glyph" aria-hidden="true">◐</span>
+                    <span class="trigger-icon theme-icon-light" aria-hidden="true"><svg class="inline-icon"><use href="#icon-sun"></use></svg></span>
+                    <span class="trigger-icon theme-icon-dark" aria-hidden="true"><svg class="inline-icon"><use href="#icon-moon"></use></svg></span>
+                </button>
+                <div class="preference-menu" id="theme-menu" hidden>
+                    <button class="preference-option" type="button" data-theme-value="auto" aria-pressed="true">
+                        <span class="preference-check" aria-hidden="true">✓</span><span class="option-glyph auto-glyph" aria-hidden="true">◐</span><span data-i18n="themeAuto">自动</span>
+                    </button>
+                    <button class="preference-option" type="button" data-theme-value="light" aria-pressed="false">
+                        <span class="preference-check" aria-hidden="true">✓</span><svg class="inline-icon" aria-hidden="true"><use href="#icon-sun"></use></svg><span data-i18n="themeLight">浅色</span>
+                    </button>
+                    <button class="preference-option" type="button" data-theme-value="dark" aria-pressed="false">
+                        <span class="preference-check" aria-hidden="true">✓</span><svg class="inline-icon" aria-hidden="true"><use href="#icon-moon"></use></svg><span data-i18n="themeDark">深色</span>
+                    </button>
                 </div>
-                <div class="input-toolbar">
-                    <!-- 修改间距 使用 class 替代内联样式，gap 缩小一半 -->
-                    <div class="toolbar-group">
-                        <button class="small-btn" id="btnFormat" onclick="formatJSON()">格式化</button>
-                        <button class="small-btn" id="btnCompress" onclick="compressJSON()">压缩</button>
-                        <button class="small-btn" id="btnValidate" onclick="validateJSON()">验证</button>
+            </div>
+
+            <div class="preference-control" id="language-control" data-value="auto">
+                <button class="preference-trigger" id="language-trigger" type="button" aria-label="语言" aria-expanded="false">
+                    <span class="trigger-icon language-icon-auto" aria-hidden="true"><svg class="inline-icon"><use href="#icon-language"></use></svg></span>
+                    <span class="trigger-icon language-icon-zh" aria-hidden="true">中</span>
+                    <span class="trigger-icon language-icon-en" aria-hidden="true">EN</span>
+                </button>
+                <div class="preference-menu" id="language-menu" hidden>
+                    <button class="preference-option" type="button" data-language-value="auto" aria-pressed="true">
+                        <span class="preference-check" aria-hidden="true">✓</span><svg class="inline-icon" aria-hidden="true"><use href="#icon-language"></use></svg><span data-i18n="languageAuto">自动</span>
+                    </button>
+                    <button class="preference-option" type="button" data-language-value="zh-CN" aria-pressed="false">
+                        <span class="preference-check" aria-hidden="true">✓</span><span class="option-glyph language-zh" aria-hidden="true">中</span><span data-i18n="languageChinese">简体中文</span>
+                    </button>
+                    <button class="preference-option" type="button" data-language-value="en" aria-pressed="false">
+                        <span class="preference-check" aria-hidden="true">✓</span><span class="option-glyph" aria-hidden="true">EN</span><span data-i18n="languageEnglish">English</span>
+                    </button>
+                </div>
+            </div>
+        </div>
+    </header>
+
+    <div class="container">
+        <main class="editor-container" id="editorContainer">
+            <section class="editor-panel" id="leftPanel" aria-labelledby="inputPanelTitle">
+                <div class="panel-header">
+                    <div class="panel-title-group">
+                        <h2 class="panel-title" id="inputPanelTitle" data-i18n="inputPanelTitle">待格式化 JSON</h2>
+                        <span class="panel-info" id="inputInfo">0 字符 · 0 行</span>
                     </div>
-                    <!-- 修改间距 margin-left 缩小一半 (12px -> 6px) -->
-                    <div class="toolbar-group" style="margin-left: 6px;">
-                        <button class="small-btn" id="btnCopyInput" onclick="copyInput()">复制</button>
-                        <button class="small-btn" id="btnClearInput" onclick="clearInput()">清空</button>
+                </div>
+                <div class="panel-toolbar input-toolbar">
+                    <div class="toolbar-group">
+                        <button type="button" class="btn btn-primary" id="btnFormat" onclick="formatJSON()"><svg class="inline-icon" aria-hidden="true"><use href="#icon-sparkles"></use></svg><span data-i18n="btnFormat">格式化</span></button>
+                        <button type="button" class="btn" id="btnCompress" onclick="compressJSON()"><svg class="inline-icon" aria-hidden="true"><use href="#icon-compress"></use></svg><span data-i18n="btnCompress">压缩</span></button>
+                        <button type="button" class="btn" id="btnValidate" onclick="validateJSON()"><svg class="inline-icon" aria-hidden="true"><use href="#icon-check"></use></svg><span data-i18n="btnValidate">验证</span></button>
+                    </div>
+                    <div class="toolbar-group">
+                        <button type="button" class="btn" id="btnCopyInput" onclick="copyInput()"><svg class="inline-icon" aria-hidden="true"><use href="#icon-copy"></use></svg><span data-i18n="btnCopyInput">复制</span></button>
+                        <button type="button" class="btn btn-danger-hover" id="btnClearInput" onclick="clearInput()"><svg class="inline-icon" aria-hidden="true"><use href="#icon-trash"></use></svg><span data-i18n="btnClearInput">清空</span></button>
                     </div>
                 </div>
                 <div class="input-editor" id="inputEditor">
                     <!-- 镜像层按 pre-wrap 排版，标签之间留空白会被当成文字排出额外的行，所以写在同一行；inert 让浏览器的页内查找跳过这份透明的副本 -->
                     <div class="input-backdrop" id="inputBackdrop" aria-hidden="true" inert><div id="inputBackdropRows"></div><div class="bd-numbers" id="inputLineNumbers"></div></div>
-                    <textarea id="input" placeholder="在此粘贴需要格式化的 JSON..." oninput="updateInputInfo()"></textarea>
+                    <textarea id="input" placeholder="在此粘贴需要格式化的 JSON..." spellcheck="false" oninput="updateInputInfo()"></textarea>
                 </div>
-            </div>
+            </section>
 
             <!-- 水平拖拽条 -->
-            <div class="resizer resizer-h" id="resizerH">
+            <div class="resizer resizer-h" id="resizerH" role="separator" aria-orientation="vertical" aria-label="拖动调整两栏大小">
                 <div class="resizer-handle"></div>
             </div>
 
             <!-- 垂直拖拽条 -->
-            <div class="resizer resizer-v" id="resizerV">
+            <div class="resizer resizer-v" id="resizerV" role="separator" aria-orientation="horizontal" aria-label="拖动调整两栏大小">
                 <div class="resizer-handle"></div>
             </div>
 
-            <div class="editor-panel" id="rightPanel">
+            <section class="editor-panel" id="rightPanel" aria-labelledby="outputPanelTitle">
                 <div class="panel-header">
-                    <span class="panel-title" id="outputPanelTitle">格式化结果</span>
-                    <span class="panel-info" id="outputInfo">0 字符</span>
+                    <div class="panel-title-group">
+                        <h2 class="panel-title" id="outputPanelTitle" data-i18n="outputPanelTitle">格式化结果</h2>
+                        <span class="panel-info" id="outputInfo">0 字符 · 0 行</span>
+                    </div>
                 </div>
-                <div class="output-toolbar">
-                    <!-- 修改间距 使用 class 替代内联样式，gap 缩小一半 -->
+                <div class="panel-toolbar output-toolbar">
                     <div class="toolbar-group">
-                        <div class="indent-selector">
-                            <label for="indent" id="labelIndent">缩进:</label>
-                            <select id="indent" onchange="onIndentChange()">
-                                <option value="2" id="optIndent2">2 空格</option>
-                                <option value="4" id="optIndent4">4 空格</option>
-                                <option value="tab" id="optIndentTab">Tab</option>
+                        <div class="indent-selector" role="group" aria-labelledby="labelIndent">
+                            <span class="indent-label" id="labelIndent" data-i18n="labelIndent">缩进</span>
+                            <button type="button" class="indent-opt" id="optIndent2" data-indent="2" aria-pressed="true" onclick="selectIndent(this.dataset.indent)" data-i18n="optIndent2">2 空格</button>
+                            <button type="button" class="indent-opt" id="optIndent4" data-indent="4" aria-pressed="false" onclick="selectIndent(this.dataset.indent)" data-i18n="optIndent4">4 空格</button>
+                            <button type="button" class="indent-opt" id="optIndentTab" data-indent="tab" aria-pressed="false" onclick="selectIndent(this.dataset.indent)" data-i18n="optIndentTab">Tab</button>
+                            <select id="indent" hidden>
+                                <option value="2" selected>2</option>
+                                <option value="4">4</option>
+                                <option value="tab">Tab</option>
                             </select>
                         </div>
-                        <button class="small-btn" id="toggleCollapseBtn" onclick="toggleCollapseAll()">全部收起</button>
+                        <button type="button" class="btn" id="toggleCollapseBtn" onclick="toggleCollapseAll()">全部收起</button>
                     </div>
-                    <!-- 修改间距 margin-left 缩小一半 (12px -> 6px) -->
-                    <div class="toolbar-group" style="margin-left: 6px;">
-                        <button class="small-btn" id="btnCopyOutput" onclick="copyOutput()">复制</button>
-                        <button class="small-btn" id="btnClearOutput" onclick="clearOutput()">清空</button>
+                    <div class="toolbar-group">
+                        <button type="button" class="btn" id="btnCopyOutput" onclick="copyOutput()"><svg class="inline-icon" aria-hidden="true"><use href="#icon-copy"></use></svg><span data-i18n="btnCopyOutput">复制</span></button>
+                        <button type="button" class="btn btn-danger-hover" id="btnClearOutput" onclick="clearOutput()"><svg class="inline-icon" aria-hidden="true"><use href="#icon-trash"></use></svg><span data-i18n="btnClearOutput">清空</span></button>
                     </div>
                 </div>
-                <div class="output-wrapper" id="output" data-placeholder="此处将展示格式化结果..."></div>
-            </div>
-        </div>
+                <div class="output-shell">
+                    <div class="output-wrapper" id="output"></div>
+                    <div class="output-empty">
+                        <div class="output-empty-icon" aria-hidden="true">{}</div>
+                        <div class="output-empty-title" data-i18n="emptyTitle">此处将展示格式化结果</div>
+                        <p class="output-empty-hint"><span data-i18n="emptyPaste">粘贴 JSON 后自动格式化</span><span class="output-empty-sample" data-i18n="emptySample">，或点击左上角 {} 填充示例数据</span></p>
+                    </div>
+                </div>
+            </section>
+        </main>
+    </div>
 
         <script>
             // 配置
@@ -1560,7 +1983,7 @@
                     '<div class="json-error-head">' +
                     `<span class="json-error-title">${escapeHtml(getText('errorPanelTitle'))}</span>` +
                     `<span class="json-error-pos">${escapeHtml(position)}</span>` +
-                    `<button class="small-btn" onclick="jumpToJSONError()">${escapeHtml(getText('errorJumpBtn'))}</button>` +
+                    `<button type="button" class="btn" onclick="jumpToJSONError()">${escapeHtml(getText('errorJumpBtn'))}</button>` +
                     '</div>' +
                     `<div class="json-error-msg">${escapeHtml(formatJSONErrorMessage(info))}</div>` +
                     buildErrorSnippetHTML(raw, info) +
@@ -1716,6 +2139,22 @@
                 updateOutputInfo();
             }
 
+            // 缩进分段控件：当前值存在隐藏的 #indent 里，getIndent() 照旧从它读取。
+            // 点已选中的那一项不重新渲染，与原来的下拉框一样（选同一项不触发 change）
+            function selectIndent(value) {
+                const indent = document.getElementById('indent');
+                syncIndentButtons(value);
+                if (indent.value === value) return;
+                indent.value = value;
+                onIndentChange();
+            }
+
+            function syncIndentButtons(value) {
+                document.querySelectorAll('.indent-opt').forEach(option => {
+                    option.setAttribute('aria-pressed', String(option.dataset.indent === value));
+                });
+            }
+
             function toggleCollapse(icon) {
                 const collapsible = nextSiblingByClass(icon, 'collapsible');
                 const ellipsis = nextSiblingByClass(collapsible, 'ellipsis');
@@ -1827,15 +2266,11 @@
 
                 if (icons.length === 0) {
                     btn.disabled = true;
-                    btn.style.opacity = '0.5';
-                    btn.style.cursor = 'not-allowed';
                     btn.textContent = getText('toggleCollapseBtn');
                     return;
                 }
 
                 btn.disabled = false;
-                btn.style.opacity = '1';
-                btn.style.cursor = 'pointer';
 
                 const hasCollapsed = Array.from(icons).some(icon => icon.classList.contains('collapsed'));
 
@@ -1985,7 +2420,9 @@
                 // 创建新的toast
                 const toast = document.createElement('div');
                 toast.className = `toast ${type}`;
+                toast.setAttribute('role', type === 'error' ? 'alert' : 'status');
                 toast.textContent = message;
+                placeToast(toast);
                 document.body.appendChild(toast);
 
                 // 显示toast
@@ -2002,16 +2439,51 @@
                 }, duration);
             }
 
+            // 把提示摆在可视视口顶部居中：iOS 聚焦输入框时页面会放大、上推，布局视口的顶部已经不在屏幕上
+            function placeToast(toast) {
+                const viewport = window.visualViewport;
+                if (!viewport) return;
+                toast.style.setProperty('--toast-vv-top', `${viewport.offsetTop}px`);
+                toast.style.setProperty('--toast-vv-center', `${viewport.offsetLeft + viewport.width / 2}px`);
+                toast.style.setProperty('--toast-vv-width', `${viewport.width}px`);
+            }
+
+            // 提示显示期间可视视口还会变（键盘弹出或收起、双指缩放），跟着挪
+            if (window.visualViewport) {
+                const followViewport = () => {
+                    const toast = document.querySelector('.toast');
+                    if (toast) placeToast(toast);
+                };
+                window.visualViewport.addEventListener('resize', followViewport);
+                window.visualViewport.addEventListener('scroll', followViewport);
+            }
+
+            // 行数：空内容算 0 行，其余为换行符个数 + 1
+            function countLines(text) {
+                if (!text) return 0;
+                let count = 1;
+                let index = text.indexOf('\n');
+                while (index !== -1) {
+                    count++;
+                    index = text.indexOf('\n', index + 1);
+                }
+                return count;
+            }
+
+            function formatPanelInfo(chars, lines) {
+                return chars + getText('labelChars') + ' · ' + lines + getText('labelLines');
+            }
+
             function updateInputInfo() {
                 const input = document.getElementById('input').value;
-                document.getElementById('inputInfo').textContent = input.length + getText('labelChars');
+                document.getElementById('inputInfo').textContent = formatPanelInfo(input.length, countLines(input));
             }
 
             function updateOutputInfo() {
                 const output = document.getElementById('output');
                 // 结果区显示的是报错时，按没有结果处理
                 if (!output.querySelector('.CodeContainer')) {
-                    document.getElementById('outputInfo').textContent = '0' + getText('labelChars');
+                    document.getElementById('outputInfo').textContent = formatPanelInfo(0, 0);
                     return;
                 }
 
@@ -2020,8 +2492,8 @@
                 clone.querySelectorAll('.collapse-icon, .copy-icon, .count-badge, .ellipsis').forEach(el => el.remove());
 
                 // 计算字符数（排除三角符号和省略号）
-                const charCount = clone.textContent.length;
-                document.getElementById('outputInfo').textContent = charCount + getText('labelChars');
+                const text = clone.textContent;
+                document.getElementById('outputInfo').textContent = formatPanelInfo(text.length, countLines(text));
             }
 
             // 支持快捷键
@@ -2364,8 +2836,11 @@
                 syncBackdropBox();
             });
 
-            // 刷新或前进后退时，浏览器可能直接恢复输入框内容而不触发 input 事件
-            window.addEventListener('pageshow', updateInputBackdrop);
+            // 刷新或前进后退时，浏览器可能直接恢复输入框内容而不触发 input 事件，镜像层和字符数、行数都要按恢复后的内容重算
+            window.addEventListener('pageshow', () => {
+                updateInputBackdrop();
+                updateInputInfo();
+            });
 
             if (IOS_TEXTAREA_INSET) {
                 inputBackdrop.style.paddingLeft = `calc(var(--input-ln-width) + ${IOS_TEXTAREA_INSET}px)`;
@@ -2391,39 +2866,30 @@
                 }
             }
 
-            // 布局配置
+            // 布局配置。宽度按 macOS 系统字体在 Chrome 里实测（2026-12-03），工具栏按组整体换行、组内不换行：
+            //   面板最小宽度 = 最宽一组按钮 + 工具栏左右内边距(12*2) + 面板边框(1*2)
+            //     中文：结果区「缩进分段控件 + 全部收起」264.5 + 26 = 290.5 → 292
+            //     英文：输入区「Format / Compress / Validate」298.2 + 26 = 324.2 → 326。面板窄于 359px 时结果区先隐藏「Indent」标签，
+            //       第一组只剩 284.2；带标签时这一组是 334.7 + 26 = 360.7，面板够宽才显示（见 CSS 里的 @container panel）
+            //   两栏最小宽度 = 面板×2 + 分隔条(16)
+            //   切换为上下布局的断点沿用原来的 750 / 850。iPhone 横屏时页面左右除了留白(18*2)还有安全区（按最大 62 算）：
+            //     宽于断点的机型里，英文最窄 852 − 2×(18+62) = 692 ≥ 668，中文最窄 812 − 2×(18+62) = 652 ≥ 600，水平布局下不会出现横向滚动
+            //   上下布局的最小宽度 = 工具栏最多拆成两行时最宽的一组 + 26
+            //     中文：结果区第一组 264.5 + 26 = 290.5 → 292
+            //     英文：同面板最小宽度 326
+            //   两栏等宽时两侧工具栏何时同时拆成两行，见 CSS 里的 @container panel
             const layoutConfig = {
                 zh: {
-                    // 最小宽度计算（确保工具栏按钮不换行）
-                    // 最宽行：右侧输出工具栏
-                    //   Group1: "📁 全部收起"(~76) + gap(6) + indent-selector(~106) = 188
-                    //   Group间距: 6
-                    //   Group2: "📋 复制"(~52) + gap(6) + "🗑️ 清空"(~52) = 110
-                    //   工具栏开销(padding 8*2 + border 1*2): 18
-                    //   合计: 188+6+110+18 = 322 → 取 330
-                    // Container: Panel*2 + Resizer(12+margin 8*2=28) + ContainerPadding(15*2) + ContainerBorder(1*2) = 720
-                    // Breakpoint: Container + BodyPadding(15*2) = 750
-                    // VerticalContainer: Panel + ContainerPadding(30) + ContainerBorder(2) = 362
-                    panelMinWidth: 280,
+                    panelMinWidth: 292,
                     verticalBreakpoint: 750,
-                    containerMinWidth: 720,
-                    verticalContainerMinWidth: 362
+                    containerMinWidth: 600,
+                    verticalContainerMinWidth: 292
                 },
                 en: {
-                    // 最小宽度计算（确保工具栏按钮不换行）
-                    // 最宽行：右侧输出工具栏
-                    //   Group1: "📁 Collapse All"(~112) + gap(6) + indent-selector(~134) = 252
-                    //   Group间距: 6
-                    //   Group2: "📋 Copy"(~56) + gap(6) + "🗑️ Clear"(~63) = 125
-                    //   工具栏开销(padding 8*2 + border 1*2): 18
-                    //   合计: 252+6+125+18 = 401 → 取 380
-                    // Container: 380*2 + 28 + 30 + 2 = 820
-                    // Breakpoint: 820 + 30 = 850
-                    // VerticalContainer: 380 + 32 = 412
-                    panelMinWidth: 330,
+                    panelMinWidth: 326,
                     verticalBreakpoint: 850,
-                    containerMinWidth: 820,
-                    verticalContainerMinWidth: 412
+                    containerMinWidth: 668,
+                    verticalContainerMinWidth: 326
                 }
             };
 
@@ -2562,7 +3028,9 @@
                 let lastBottomHeight = 0;
                 let wasVertical = false;
 
-                const PANEL_MIN_HEIGHT = 140; // 与 CSS --vertical-panel-min-height 一致
+                // 上下布局时每个面板的最小高度，与 CSS --vertical-panel-min-height 的默认值一致：
+                // 标题栏(41) + 工具栏拆成两行时的高度(81) + 编辑区最小高度(80) + 面板边框(2) = 204
+                const PANEL_MIN_HEIGHT = 204;
 
                 function isVerticalLayout() {
                     const config = currentLayoutConfig || layoutConfig.zh;
@@ -2786,80 +3254,105 @@
                 wasVertical = isVerticalLayout();
             })();
 
-            // 主题切换逻辑
-            const themeToggleBtn = document.getElementById('themeToggle');
-            const html = document.documentElement;
+            // ==== 深浅色与语言偏好：触发按钮 + 三选一下拉菜单，交互与 ServerHub dashboard.html 一致 ====
+            // 读取（含旧版 0/1/2 存值的迁移）、写入，以及同步 <html data-theme> 和两个 meta 的函数定义在 <head> 的脚本里，首次绘制前已按保存的偏好执行过一次
+            const themeControl = document.getElementById('theme-control');
+            const themeTrigger = document.getElementById('theme-trigger');
+            const themeMenu = document.getElementById('theme-menu');
+            const languageControl = document.getElementById('language-control');
+            const languageTrigger = document.getElementById('language-trigger');
+            const languageMenu = document.getElementById('language-menu');
 
-            // 0: auto, 1: light, 2: dark
-            let themeState = 0;
+            const prefs = {
+                theme: readStoredPreference(THEME_PREFERENCE_KEY, THEME_PREFERENCE_VALUES, 'themeState'),
+                language: readStoredPreference(LANGUAGE_PREFERENCE_KEY, LANGUAGE_PREFERENCE_VALUES, 'langState')
+            };
 
-            // 从 localStorage 读取设置
-            const savedTheme = localStorage.getItem('themeState');
-            if (savedTheme !== null) {
-                themeState = parseInt(savedTheme);
+            // 焦点在要收起的菜单里时（用键盘选了选项或按了 Escape），把焦点还给它的触发按钮，否则焦点会随菜单隐藏而丢失
+            // 还焦点时不滚动：在菜单外一按下就会收起菜单，触发按钮这时可能在可见区外（如双指放大后），滚回去会让这次点击失效
+            function closeMenus(except) {
+                if (except !== themeControl) {
+                    const restoreFocus = themeMenu.contains(document.activeElement);
+                    themeMenu.hidden = true;
+                    themeTrigger.setAttribute('aria-expanded', 'false');
+                    if (restoreFocus) themeTrigger.focus({ preventScroll: true });
+                }
+                if (except !== languageControl) {
+                    const restoreFocus = languageMenu.contains(document.activeElement);
+                    languageMenu.hidden = true;
+                    languageTrigger.setAttribute('aria-expanded', 'false');
+                    if (restoreFocus) languageTrigger.focus({ preventScroll: true });
+                }
             }
 
-            // 监听系统主题变化
+            // 两个菜单互斥：打开一个时先收起另一个
+            function toggleMenu(control, trigger, menu) {
+                const willOpen = menu.hidden;
+                closeMenus(willOpen ? control : null);
+                menu.hidden = !willOpen;
+                trigger.setAttribute('aria-expanded', String(willOpen));
+            }
+
+            function syncPreferences() {
+                applyThemeAttributes(prefs.theme);
+                themeControl.dataset.value = prefs.theme;
+                languageControl.dataset.value = prefs.language;
+                document.querySelectorAll('[data-theme-value]').forEach(option => {
+                    option.setAttribute('aria-pressed', String(option.dataset.themeValue === prefs.theme));
+                });
+                document.querySelectorAll('[data-language-value]').forEach(option => {
+                    option.setAttribute('aria-pressed', String(option.dataset.languageValue === prefs.language));
+                });
+            }
+
+            themeTrigger.addEventListener('click', () => toggleMenu(themeControl, themeTrigger, themeMenu));
+            languageTrigger.addEventListener('click', () => toggleMenu(languageControl, languageTrigger, languageMenu));
+
+            document.querySelectorAll('[data-theme-value]').forEach(option => {
+                option.addEventListener('click', () => {
+                    prefs.theme = option.dataset.themeValue;
+                    writeStoredPreference(THEME_PREFERENCE_KEY, prefs.theme);
+                    syncPreferences();
+                    closeMenus();
+                });
+            });
+
+            document.querySelectorAll('[data-language-value]').forEach(option => {
+                option.addEventListener('click', () => {
+                    prefs.language = option.dataset.languageValue;
+                    writeStoredPreference(LANGUAGE_PREFERENCE_KEY, prefs.language);
+                    syncPreferences();
+                    applyLang();
+                    closeMenus();
+                });
+            });
+
+            // 点菜单以外的地方或按 Escape 收起菜单。按下和点击都在捕获阶段处理：结果区的链接按住 Cmd/Ctrl 点击时会 stopPropagation，冒泡阶段收不到。
+            // pointerdown 管鼠标和触摸：点禁用的按钮（如没有结果时的「全部收起」）浏览器不派发 click；click 管键盘：在菜单外的按钮上按 Enter 或空格只有 click
+            function closeMenusIfOutside(event) {
+                if (!event.target.closest('#theme-control') && !event.target.closest('#language-control')) {
+                    closeMenus();
+                }
+            }
+            document.addEventListener('pointerdown', closeMenusIfOutside, true);
+            document.addEventListener('click', closeMenusIfOutside, true);
+
+            document.addEventListener('keydown', event => {
+                if (event.key === 'Escape') closeMenus();
+            });
+
+            // 自动模式跟随系统：系统深浅色变了要同步 theme-color，浏览器语言变了要换文案
             window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => {
-                if (themeState === 0) {
-                    updateThemeColor();
+                if (prefs.theme === 'auto') {
+                    applyThemeAttributes(prefs.theme);
                 }
             });
 
-            function updateThemeColor() {
-                const meta = document.querySelector('meta[name="theme-color"]');
-                if (!meta) return;
-
-                let isDark = false;
-                if (themeState === 2) {
-                    isDark = true;
-                } else if (themeState === 1) {
-                    isDark = false;
-                } else {
-                    isDark = window.matchMedia('(prefers-color-scheme: dark)').matches;
+            window.addEventListener('languagechange', () => {
+                if (prefs.language === 'auto') {
+                    applyLang();
                 }
-
-                // Light: #f1f5f9, Dark: #0f172a
-                meta.content = isDark ? '#0f172a' : '#f1f5f9';
-            }
-
-            function applyTheme() {
-                html.classList.remove('light', 'dark');
-                let icon = '🌓';
-                let title = getText('themeTitleAuto');
-
-                if (themeState === 1) {
-                    html.classList.add('light');
-                    icon = '☀️';
-                    title = getText('themeTitleLight');
-                } else if (themeState === 2) {
-                    html.classList.add('dark');
-                    icon = '🌙';
-                    title = getText('themeTitleDark');
-                }
-
-                themeToggleBtn.textContent = icon;
-                themeToggleBtn.title = title;
-                localStorage.setItem('themeState', themeState);
-                updateThemeColor();
-            }
-
-            function toggleTheme() {
-                themeState = (themeState + 1) % 3;
-                applyTheme();
-            }
-
-            // 多语言支持逻辑
-            const langToggleBtn = document.getElementById('langToggle');
-
-            // 0: auto, 1: zh, 2: en
-            let langState = 0;
-
-            // 从 localStorage 读取设置
-            const savedLang = localStorage.getItem('langState');
-            if (savedLang !== null) {
-                langState = parseInt(savedLang);
-            }
+            });
 
             const translations = {
                 zh: {
@@ -2873,14 +3366,13 @@
                     btnClearInput: '清空',
                     toggleCollapseBtn: '全部收起',
                     toggleExpandBtn: '全部展开',
-                    labelIndent: '缩进:',
+                    labelIndent: '缩进',
                     optIndent2: '2 空格',
                     optIndent4: '4 空格',
                     optIndentTab: 'Tab',
                     btnCopyOutput: '复制',
                     btnClearOutput: '清空',
                     inputPlaceholder: '在此粘贴需要格式化的 JSON...',
-                    outputPlaceholder: '此处将展示格式化结果...',
                     toastCopySuccess: '已复制到剪贴板',
                     toastCopyEmpty: '没有可复制的内容',
                     toastClearSuccess: '已清空输入内容',
@@ -2889,12 +3381,19 @@
                     toastInputEmpty: '请输入 JSON',
                     toastJsonError: 'JSON 格式错误：',
                     toastJsonValid: 'JSON 格式正确',
-                    themeTitleAuto: '切换主题 (自动)',
-                    themeTitleLight: '切换主题 (浅色)',
-                    themeTitleDark: '切换主题 (深色)',
-                    langTitleAuto: '切换语言 (自动)',
-                    langTitleZh: '切换语言 (中文)',
-                    langTitleEn: 'Switch Language (English)',
+                    brandSub: '本地解析 · 零上传',
+                    themeLabel: '色彩模式',
+                    themeAuto: '自动',
+                    themeLight: '浅色',
+                    themeDark: '深色',
+                    languageLabel: '语言',
+                    languageAuto: '自动',
+                    languageChinese: '简体中文',
+                    languageEnglish: 'English',
+                    emptyTitle: '此处将展示格式化结果',
+                    emptyPaste: '粘贴 JSON 后自动格式化',
+                    emptySample: '，或点击左上角 {} 填充示例数据',
+                    resizerLabel: '拖动调整两栏大小',
                     fillExampleTitle: '点击填充示例数据',
                     toastCompressSuccess: '压缩成功！节省了 ',
                     toastCompressChars: ' 字符',
@@ -2903,6 +3402,7 @@
                     countItemsTitle: '数组元素数量',
                     countKeysTitle: '字典键数量',
                     labelChars: ' 字符',
+                    labelLines: ' 行',
                     toastJsonErrorAt: 'JSON 格式错误：第 {line} 行第 {col} 列，{msg}',
                     errorPanelTitle: 'JSON 格式错误',
                     errorPosition: '第 {line} 行第 {col} 列',
@@ -2942,14 +3442,13 @@
                     btnClearInput: 'Clear',
                     toggleCollapseBtn: 'Collapse All',
                     toggleExpandBtn: 'Expand All',
-                    labelIndent: 'Indent:',
+                    labelIndent: 'Indent',
                     optIndent2: '2 Spaces',
                     optIndent4: '4 Spaces',
                     optIndentTab: 'Tab',
                     btnCopyOutput: 'Copy',
                     btnClearOutput: 'Clear',
                     inputPlaceholder: 'Paste JSON here...',
-                    outputPlaceholder: 'Formatted result will appear here...',
                     toastCopySuccess: 'Copied to clipboard!',
                     toastCopyEmpty: 'Nothing to copy',
                     toastClearSuccess: 'Input cleared',
@@ -2958,12 +3457,19 @@
                     toastInputEmpty: 'Please enter JSON',
                     toastJsonError: 'Invalid JSON: ',
                     toastJsonValid: 'Valid JSON',
-                    themeTitleAuto: 'Switch Theme (Auto)',
-                    themeTitleLight: 'Switch Theme (Light)',
-                    themeTitleDark: 'Switch Theme (Dark)',
-                    langTitleAuto: 'Switch Language (Auto)',
-                    langTitleZh: '切换语言 (中文)',
-                    langTitleEn: 'Switch Language (English)',
+                    brandSub: 'Local parser · Zero upload',
+                    themeLabel: 'Theme',
+                    themeAuto: 'Auto',
+                    themeLight: 'Light',
+                    themeDark: 'Dark',
+                    languageLabel: 'Language',
+                    languageAuto: 'Auto',
+                    languageChinese: '简体中文',
+                    languageEnglish: 'English',
+                    emptyTitle: 'Formatted result will appear here',
+                    emptyPaste: 'Paste JSON to auto-format',
+                    emptySample: ', or click {} in the top-left to load sample data',
+                    resizerLabel: 'Drag to resize panels',
                     fillExampleTitle: 'Click to fill example data',
                     toastCompressSuccess: 'Compressed! Saved ',
                     toastCompressChars: ' chars',
@@ -2972,6 +3478,7 @@
                     countItemsTitle: 'Array length',
                     countKeysTitle: 'Object keys',
                     labelChars: ' chars',
+                    labelLines: ' lines',
                     toastJsonErrorAt: 'Invalid JSON at line {line}, column {col}: {msg}',
                     errorPanelTitle: 'Invalid JSON',
                     errorPosition: 'Line {line}, column {col}',
@@ -3003,11 +3510,7 @@
             };
 
             function getLang() {
-                if (langState === 1) return 'zh';
-                if (langState === 2) return 'en';
-                // Auto detection
-                const browserLang = navigator.language || navigator.userLanguage;
-                return browserLang.startsWith('zh') ? 'zh' : 'en';
+                return resolveLanguage(prefs.language) === 'zh-CN' ? 'zh' : 'en';
             }
 
             function getText(key) {
@@ -3019,56 +3522,27 @@
                 const lang = getLang();
                 const t = translations[lang];
 
-                // 更新按钮文本和标题
-                let icon = '🌐';
-                let title = t.langTitleAuto;
+                // 同步 <html lang> 与页面标题
+                document.documentElement.lang = lang === 'zh' ? 'zh-CN' : 'en';
+                document.title = t.pageTitle;
 
-                if (langState === 1) {
-                    icon = '中';
-                    title = t.langTitleZh;
-                } else if (langState === 2) {
-                    icon = 'En';
-                    title = t.langTitleEn;
-                }
+                // 带 data-i18n 的静态文案：标题、按钮、缩进选项、空状态、菜单选项等
+                document.querySelectorAll('[data-i18n]').forEach(node => {
+                    const value = t[node.dataset.i18n];
+                    if (typeof value === 'string') node.textContent = value;
+                });
 
-                langToggleBtn.textContent = icon;
-                langToggleBtn.title = title;
-
-                // 调整字体大小，如果是非emoji（选择了中/En）则字体变小更易读
-                if (langState === 0) {
-                    langToggleBtn.style.fontSize = '';
-                    langToggleBtn.style.fontWeight = '';
-                } else {
-                    langToggleBtn.style.fontSize = '14px';
-                    langToggleBtn.style.fontWeight = 'bold';
-                }
-
-                // 更新页面文本
-                document.getElementById('pageTitle').textContent = t.pageTitle;
-                document.getElementById('inputPanelTitle').textContent = t.inputPanelTitle;
-                document.getElementById('outputPanelTitle').textContent = t.outputPanelTitle;
-                document.getElementById('btnFormat').textContent = t.btnFormat;
-                document.getElementById('btnCompress').textContent = t.btnCompress;
-                document.getElementById('btnValidate').textContent = t.btnValidate;
-                document.getElementById('btnCopyInput').textContent = t.btnCopyInput;
-                document.getElementById('btnClearInput').textContent = t.btnClearInput;
-                document.getElementById('labelIndent').textContent = t.labelIndent;
-                document.getElementById('optIndent2').textContent = t.optIndent2;
-                document.getElementById('optIndent4').textContent = t.optIndent4;
-                document.getElementById('optIndentTab').textContent = t.optIndentTab;
-                document.getElementById('btnCopyOutput').textContent = t.btnCopyOutput;
-                document.getElementById('btnClearOutput').textContent = t.btnClearOutput;
-
-                // 更新 placeholder 和 title
+                // 更新 placeholder、提示和读屏名称
                 document.getElementById('input').placeholder = t.inputPlaceholder;
-                document.getElementById('output').setAttribute('data-placeholder', t.outputPlaceholder);
-                document.querySelector('span[onclick="tryFillExample()"]').title = t.fillExampleTitle;
+                const logoTrigger = document.getElementById('logoTrigger');
+                logoTrigger.title = t.fillExampleTitle;
+                logoTrigger.setAttribute('aria-label', t.fillExampleTitle);
+                themeTrigger.setAttribute('aria-label', t.themeLabel);
+                languageTrigger.setAttribute('aria-label', t.languageLabel);
+                document.querySelectorAll('.resizer').forEach(resizer => resizer.setAttribute('aria-label', t.resizerLabel));
 
                 // 更新折叠按钮状态
                 updateToggleButton();
-
-                // 更新主题按钮 Title
-                applyTheme();
 
                 // 更新信息面板
                 updateInputInfo();
@@ -3086,86 +3560,14 @@
                     currentLayoutConfig = layoutConfig.zh;
                 }
                 updateLayout();
-
-                // 更新标题宽度测量
-                // 直接同步调用，确保在浏览器首次绘制前完成尺寸调整，防止闪烁
-                updateTitleBreakpoints();
-
-                localStorage.setItem('langState', langState);
             }
 
-            function toggleLang() {
-                langState = (langState + 1) % 3;
-                applyLang();
-            }
-
-            // 标题自适应逻辑
-            let titleWidths = { 24: 0, 20: 0, 16: 0 };
-
-            function updateTitleBreakpoints() {
-                const h1 = document.querySelector('h1');
-                if (!h1) return;
-
-                // 1. 彻底禁用动画：移除类 + 设置内联样式
-                // 这样可以防止从测量状态(如16px)恢复到最终状态时触发过渡
-                h1.classList.remove('enable-transition');
-                h1.style.transition = 'none';
-
-                // 2. 测量各个尺寸的宽度
-                // 测量 24px
-                h1.classList.remove('title-md', 'title-sm');
-                titleWidths[24] = h1.offsetWidth;
-
-                // 测量 20px
-                h1.classList.add('title-md');
-                titleWidths[20] = h1.offsetWidth;
-
-                // 测量 16px
-                h1.classList.remove('title-md');
-                h1.classList.add('title-sm');
-                titleWidths[16] = h1.offsetWidth;
-
-                // 3. 测量结束，清理尺寸类
-                h1.classList.remove('title-md', 'title-sm');
-
-                // 4. 计算并应用当前应有的尺寸
-                checkTitleSize();
-
-                // 5. 强制重排 (Reflow)
-                // 这一步至关重要：它告诉浏览器"现在立刻应用上面的样式变化"
-                // 由于此时 transition 还是 none，所以这次变化是瞬间完成的，不会有动画
-                void h1.offsetWidth;
-
-                // 6. 恢复动画能力
-                // 之后的窗口缩放触发的 checkTitleSize 就会有动画了
-                h1.style.transition = '';
-                h1.classList.add('enable-transition');
-            }
-
-            function checkTitleSize() {
-                const h1 = document.querySelector('h1');
-                if (!h1) return;
-
-                // 计算可用空间：窗口宽度 - 右侧按钮区域(110px) - 左侧边距(20px) - 最小间距(50px)
-                // 右侧按钮区域：ThemeToggle(Right:70px, Width:40px) -> LeftEdge = WindowWidth - 110px
-                // 实际上 ThemeToggle 左边缘距离右边界是 110px
-                // 所以可用宽度 = WindowWidth - 110 - 20 - 50 = WindowWidth - 180
-                const availableSpace = window.innerWidth - 180;
-
-                h1.classList.remove('title-md', 'title-sm');
-
-                if (availableSpace < titleWidths[24]) {
-                    if (availableSpace < titleWidths[20]) {
-                        h1.classList.add('title-sm');
-                    } else {
-                        h1.classList.add('title-md');
-                    }
-                }
-            }
-
-            window.addEventListener('resize', checkTitleSize);
-
-            // 初始化语言
+            // 初始化：缩进按钮跟随隐藏的 #indent 下拉框（后退返回或恢复标签页时，没走 bfcache 的页面由浏览器恢复成上次选的值；
+            // 不用 input type="hidden"，Chromium 不保存它的状态），快捷键提示按平台显示修饰键，再按偏好应用主题和语言
+            syncIndentButtons(document.getElementById('indent').value);
+            window.addEventListener('pageshow', () => syncIndentButtons(document.getElementById('indent').value));
+            document.getElementById('kbdModifier').textContent = isMacPlatform ? '⌘' : 'Ctrl';
+            syncPreferences();
             applyLang();
         </script>
 </body>
