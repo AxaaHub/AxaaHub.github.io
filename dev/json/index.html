@@ -11,8 +11,8 @@
         href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text x=%2250%22 y=%2276%22 text-anchor=%22middle%22 font-family=%22ui-monospace,Menlo,monospace%22 font-weight=%22700%22 font-size=%2274%22>{}</text></svg>">
     <script>
         // 主题、语言偏好与 ServerHub 一样存语义值：auto / light / dark，auto / zh-CN / en
-        // 旧版 json.html 存的是 0/1/2（themeState、langState）：新键还没有值时读旧键迁移过来。
-        // 旧键同目录的其他页面（index-*.html、json-old.html）也在用，这里只读不写
+        // 旧版 Archive/json-v2.html（原 json.html）存的是 0/1/2（themeState、langState）：新键还没有值时读旧键迁移过来。
+        // 旧键 Archive 目录里的其他页面（index-*.html、json-v1.html）也在用，这里只读不写
         const THEME_PREFERENCE_KEY = 'json-formatter-theme';
         const LANGUAGE_PREFERENCE_KEY = 'json-formatter-language';
         // 顺序与旧版的 0/1/2 一一对应
@@ -95,6 +95,9 @@
             --ok-soft: #eaf7ef;
             --danger: #b42318;
             --danger-soft: #fff0ee;
+            --danger-text: #ffffff;
+            --warning: #8a5c00;
+            --scrim: rgba(15, 18, 24, 0.16);
             --focus: #0874df;
             --shadow-card: 0 1px 2px rgba(0, 0, 0, 0.025), 0 6px 18px rgba(0, 0, 0, 0.03);
             --shadow-raised: 0 12px 25px rgba(0, 0, 0, 0.08);
@@ -139,6 +142,9 @@
             --ok-soft: rgba(58, 197, 113, 0.15);
             --danger: #ff938a;
             --danger-soft: rgba(255, 85, 73, 0.14);
+            --danger-text: #2a0906;
+            --warning: #ffd36a;
+            --scrim: rgba(0, 0, 0, 0.46);
             --focus: #68adff;
             --shadow-card: 0 1px 2px rgba(0, 0, 0, 0.24);
             --shadow-raised: 0 14px 30px rgba(0, 0, 0, 0.34);
@@ -177,6 +183,9 @@
                 --ok-soft: rgba(58, 197, 113, 0.15);
                 --danger: #ff938a;
                 --danger-soft: rgba(255, 85, 73, 0.14);
+                --danger-text: #2a0906;
+                --warning: #ffd36a;
+                --scrim: rgba(0, 0, 0, 0.46);
                 --focus: #68adff;
                 --shadow-card: 0 1px 2px rgba(0, 0, 0, 0.24);
                 --shadow-raised: 0 14px 30px rgba(0, 0, 0, 0.34);
@@ -1336,6 +1345,800 @@
             border-color: color-mix(in srgb, var(--danger) 32%, var(--line-strong));
         }
 
+        /* 带按钮的提示（历史记录的「撤销」）：只有按钮接收点击。提示叠在顶栏上，整条都接收点击的话，
+           手机上载入、删除后的几秒里会挡住下面的历史、主题按钮 */
+        .toast.has-action.show .toast-act {
+            pointer-events: auto;
+        }
+
+        .toast-text {
+            min-width: 0;
+        }
+
+        .toast-act {
+            flex: none;
+            margin: -3px -8px -3px 2px;
+            padding: 3px 8px;
+            border: 0;
+            border-radius: 7px;
+            background: transparent;
+            color: var(--accent);
+            cursor: pointer;
+            font-size: 12.5px;
+            font-weight: 650;
+            line-height: 1.5;
+        }
+
+        .toast-act:hover {
+            background: var(--accent-soft);
+        }
+
+        /* ==== 历史记录（设计稿 Docs/history-design.html 方案 A）：顶栏按钮；桌面是 400px 弹层，鼠标停在一条上时左边出预览卡；
+           窄屏是底部面板；不能悬停的设备点每条右边的 ⋯ 看预览卡 ==== */
+        .history-icon-off,
+        #history-control[data-auto="off"] .history-icon-on {
+            display: none;
+        }
+
+        #history-control[data-auto="off"] .history-icon-off {
+            display: block;
+        }
+
+        /* 关掉自动记录时图标加斜线、变灰，不打开也看得出没在记 */
+        #history-control[data-auto="off"] .preference-trigger {
+            color: var(--text-3);
+        }
+
+        #history-trigger[aria-expanded="true"] {
+            color: var(--accent);
+            background: var(--accent-soft);
+        }
+
+        .h-pop,
+        .h-peek {
+            position: absolute;
+            top: calc(100% + 6px);
+            z-index: 20;
+            max-height: min(560px, calc(100vh - 84px));
+            max-height: min(560px, calc(100dvh - 84px));
+            display: flex;
+            flex-direction: column;
+            overflow: hidden;
+            border: 1px solid var(--line-strong);
+            border-radius: 14px;
+            background: var(--surface);
+            box-shadow: var(--shadow-raised);
+            color: var(--text);
+            text-align: left;
+        }
+
+        .h-pop {
+            right: 0;
+            width: 400px;
+        }
+
+        /* 预览卡贴在弹层左边、顶端对齐，宽度由脚本按左边的空位写进 --peek-w（300–440px）；只用来看，鼠标穿过去 */
+        .h-peek {
+            right: calc(400px + 10px);
+            width: var(--peek-w, 440px);
+            pointer-events: none;
+        }
+
+        .h-pop:focus,
+        .h-sheet:focus,
+        .h-peek-sheet:focus {
+            outline: none;
+        }
+
+        .h-head {
+            flex: none;
+            min-height: 46px;
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            padding: 8px 10px 8px 14px;
+            border-bottom: 1px solid var(--line);
+            background: var(--surface-soft);
+        }
+
+        .h-head-title {
+            font-size: 13.5px;
+            font-weight: 650;
+            white-space: nowrap;
+        }
+
+        .h-head .h-icon-btn:first-child {
+            margin-left: -6px;
+        }
+
+        .h-spacer {
+            flex: 1;
+        }
+
+        .h-icon-btn {
+            width: 30px;
+            height: 30px;
+            flex: none;
+            display: inline-grid;
+            place-items: center;
+            padding: 0;
+            border: 0;
+            border-radius: 8px;
+            background: transparent;
+            color: var(--text-2);
+            cursor: pointer;
+        }
+
+        .h-icon-btn:hover,
+        .h-icon-btn[aria-expanded="true"] {
+            color: var(--accent);
+            background: var(--accent-soft);
+        }
+
+        .h-icon-btn:focus-visible {
+            outline-offset: -2px;
+        }
+
+        .h-icon-btn.sm {
+            width: 26px;
+            height: 26px;
+            border-radius: 7px;
+        }
+
+        .h-icon-btn.sm .inline-icon {
+            width: 14px;
+            height: 14px;
+        }
+
+        .h-icon-btn.is-danger:hover {
+            color: var(--danger);
+            background: var(--danger-soft);
+        }
+
+        .h-done {
+            height: 30px;
+            padding: 0 8px;
+            border: 0;
+            border-radius: 8px;
+            background: transparent;
+            color: var(--accent);
+            cursor: pointer;
+            font-size: 15px;
+            font-weight: 650;
+        }
+
+        .h-list {
+            flex: 1 1 auto;
+            min-height: 0;
+            overflow: auto;
+            overscroll-behavior: contain;
+            padding: 4px 6px 10px;
+        }
+
+        .h-group {
+            padding: 10px 8px 4px;
+            color: var(--text-3);
+            font-size: 11px;
+            font-weight: 650;
+            letter-spacing: 0.02em;
+        }
+
+        :root[lang="en"] .h-group {
+            letter-spacing: 0.05em;
+            text-transform: uppercase;
+        }
+
+        /* 一行：左边是载入按钮（类型、开头一段、类型和大小），右边是时间；桌面悬停时时间换成复制、删除，不能悬停时是 ⋯ */
+        .h-row {
+            position: relative;
+            min-height: 50px;
+            display: grid;
+            grid-template-columns: minmax(0, 1fr) auto;
+            align-items: center;
+            gap: 10px;
+            padding-right: 8px;
+            border-radius: 10px;
+            cursor: pointer;
+        }
+
+        .h-row+.h-row {
+            margin-top: 1px;
+        }
+
+        .h-row.is-hover {
+            background: color-mix(in srgb, var(--text) 4.5%, transparent);
+        }
+
+        @media (hover: hover) {
+            .h-row:hover {
+                background: color-mix(in srgb, var(--text) 4.5%, transparent);
+            }
+        }
+
+        .h-row:has(> .h-row-main:focus-visible) {
+            box-shadow: inset 0 0 0 2px var(--focus);
+        }
+
+        .h-row-main {
+            min-width: 0;
+            align-self: stretch;
+            display: grid;
+            grid-template-columns: 26px minmax(0, 1fr);
+            align-items: center;
+            gap: 10px;
+            padding: 7px 0 7px 8px;
+            border: 0;
+            border-radius: 10px;
+            background: transparent;
+            color: var(--text);
+            cursor: pointer;
+            text-align: left;
+        }
+
+        .h-row-main:focus-visible {
+            outline: none;
+        }
+
+        .h-type {
+            width: 26px;
+            height: 26px;
+            display: grid;
+            place-items: center;
+            border-radius: 7px;
+            background: var(--accent-soft);
+            color: var(--accent);
+            font-family: var(--font-mono);
+            font-size: 11px;
+            font-weight: 700;
+            letter-spacing: -0.04em;
+        }
+
+        .h-main {
+            min-width: 0;
+            display: flex;
+            flex-direction: column;
+            gap: 3px;
+        }
+
+        .h-snippet {
+            overflow: hidden;
+            color: var(--text);
+            font-family: var(--font-mono);
+            font-size: 12px;
+            line-height: 17px;
+            text-overflow: ellipsis;
+            white-space: nowrap;
+        }
+
+        .h-snippet .PropertyName,
+        .h-snippet .Boolean {
+            font-weight: 500;
+        }
+
+        .h-snippet .ObjectBrace,
+        .h-snippet .ArrayBrace {
+            font-weight: 600;
+        }
+
+        .h-meta {
+            min-width: 0;
+            display: flex;
+            align-items: center;
+            gap: 5px;
+            overflow: hidden;
+            color: var(--text-3);
+            font-size: 11.5px;
+            font-variant-numeric: tabular-nums;
+            line-height: 16px;
+            white-space: nowrap;
+        }
+
+        .h-meta i,
+        .h-foot i,
+        .h-peek-meta i {
+            font-style: normal;
+            opacity: 0.6;
+        }
+
+        .h-size.is-big {
+            color: var(--warning);
+            font-weight: 650;
+        }
+
+        .h-cur {
+            margin-left: 3px;
+            padding: 0 6px;
+            border-radius: 999px;
+            background: var(--ok-soft);
+            color: var(--ok);
+            font-size: 10.5px;
+            font-weight: 650;
+            line-height: 16px;
+        }
+
+        .h-right {
+            display: flex;
+            align-items: center;
+            gap: 4px;
+            color: var(--text-3);
+        }
+
+        .h-time {
+            min-width: 38px;
+            font-size: 11.5px;
+            font-variant-numeric: tabular-nums;
+            text-align: right;
+            white-space: nowrap;
+        }
+
+        .h-acts {
+            display: none;
+            gap: 2px;
+        }
+
+        .h-row:hover .h-acts,
+        .h-row.is-hover .h-acts,
+        .h-row:focus-within .h-acts {
+            display: flex;
+        }
+
+        /* 只在后面跟着复制、删除的行里换掉时间：iPad 这类触屏点过 ⋯ 后 :hover 会留在那一行，焦点也会回到 ⋯，时间不能跟着消失 */
+        .h-row:hover .h-time:has(+ .h-acts),
+        .h-row.is-hover .h-time:has(+ .h-acts),
+        .h-row:focus-within .h-time:has(+ .h-acts) {
+            display: none;
+        }
+
+        .h-banner {
+            flex: none;
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            margin: 8px 10px 0;
+            padding: 7px 7px 7px 10px;
+            border-radius: 10px;
+            background: color-mix(in srgb, var(--text) 5%, transparent);
+            color: var(--text-2);
+            font-size: 12px;
+            line-height: 1.45;
+        }
+
+        .h-banner .inline-icon {
+            width: 15px;
+            height: 15px;
+            color: var(--text-3);
+        }
+
+        .h-banner>span {
+            min-width: 0;
+            flex: 1;
+        }
+
+        .h-link {
+            height: 26px;
+            flex: none;
+            padding: 0 10px;
+            border: 0;
+            border-radius: 7px;
+            background: var(--surface);
+            box-shadow: 0 0 0 1px var(--line-strong);
+            color: var(--accent);
+            cursor: pointer;
+            font-size: 12px;
+            font-weight: 650;
+        }
+
+        .h-link:hover {
+            background: var(--accent-soft);
+        }
+
+        .h-empty {
+            flex: 1;
+            min-height: 120px;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            gap: 10px;
+            padding: 30px 24px;
+            color: var(--text-3);
+            text-align: center;
+        }
+
+        .h-empty .output-empty-icon .inline-icon {
+            width: 18px;
+            height: 18px;
+        }
+
+        .h-empty-acts {
+            margin-top: 4px;
+            display: flex;
+            flex-wrap: wrap;
+            justify-content: center;
+            gap: 8px;
+        }
+
+        .h-foot {
+            flex: none;
+            display: flex;
+            align-items: center;
+            flex-wrap: wrap;
+            gap: 2px 6px;
+            padding: 9px 14px;
+            border-top: 1px solid var(--line);
+            background: var(--surface-soft);
+            color: var(--text-3);
+            font-size: 11.5px;
+            line-height: 1.4;
+        }
+
+        .h-foot .inline-icon {
+            width: 12px;
+            height: 12px;
+        }
+
+        .h-set {
+            flex: 1 1 auto;
+            min-height: 0;
+            overflow: auto;
+            overscroll-behavior: contain;
+        }
+
+        .h-set-row {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 14px;
+            padding: 12px 14px;
+            border-bottom: 1px solid var(--line);
+        }
+
+        .h-set-text {
+            min-width: 0;
+        }
+
+        .h-set-label {
+            color: var(--text);
+            font-size: 13px;
+            font-weight: 620;
+            line-height: 1.4;
+        }
+
+        .h-set-desc {
+            margin-top: 2px;
+            color: var(--text-3);
+            font-size: 12px;
+            line-height: 1.5;
+        }
+
+        .h-set-value {
+            flex: none;
+            color: var(--text-2);
+            font-size: 12.5px;
+            font-variant-numeric: tabular-nums;
+            white-space: nowrap;
+        }
+
+        .h-set-block {
+            padding: 12px 14px 14px;
+            border-bottom: 1px solid var(--line);
+        }
+
+        .h-set-block:last-child {
+            border-bottom: 0;
+        }
+
+        .h-set-acts {
+            margin-top: 10px;
+            display: flex;
+            flex-wrap: wrap;
+            gap: 6px;
+        }
+
+        .h-set-note {
+            margin-top: 8px;
+            color: var(--text-3);
+            font-size: 11.5px;
+        }
+
+        .h-set-block>.btn+.h-set-desc {
+            margin-top: 6px;
+        }
+
+        .h-switch {
+            position: relative;
+            width: 38px;
+            height: 22px;
+            flex: none;
+            padding: 0;
+            border: 0;
+            border-radius: 999px;
+            background: var(--line-strong);
+            cursor: pointer;
+            transition: background 0.16s ease;
+        }
+
+        .h-switch::after {
+            content: "";
+            position: absolute;
+            top: 2px;
+            left: 2px;
+            width: 18px;
+            height: 18px;
+            border-radius: 50%;
+            background: #ffffff;
+            box-shadow: 0 1px 3px rgba(0, 0, 0, 0.25);
+            transition: transform 0.16s ease;
+        }
+
+        .h-switch[aria-checked="true"] {
+            background: var(--accent);
+        }
+
+        .h-switch[aria-checked="true"]::after {
+            transform: translateX(16px);
+        }
+
+        /* 原地确认（清空全部、调小上限）：沿用报错卡片的左侧 3px 红边 */
+        .h-confirm {
+            padding: 12px 14px;
+            border: 1px solid color-mix(in srgb, var(--danger) 28%, var(--line));
+            border-left: 3px solid var(--danger);
+            border-radius: 12px;
+            background: var(--surface);
+        }
+
+        .h-confirm-title {
+            color: var(--text);
+            font-size: 13.5px;
+            font-weight: 650;
+        }
+
+        .h-confirm-desc {
+            margin-top: 3px;
+            color: var(--text-2);
+            font-size: 12.5px;
+            line-height: 1.5;
+        }
+
+        .h-confirm-acts {
+            margin-top: 10px;
+            display: flex;
+            justify-content: flex-end;
+            gap: 6px;
+        }
+
+        .btn-danger {
+            border-color: transparent;
+            background: var(--danger);
+            color: var(--danger-text);
+            font-weight: 620;
+        }
+
+        .btn-danger:hover:not(:disabled) {
+            border-color: transparent;
+            background: color-mix(in srgb, var(--danger) 86%, #000);
+            color: var(--danger-text);
+        }
+
+        /* 窄屏的底部面板和不能悬停时的预览卡：铺满可视视口（--hv-* 由 placeHistoryLayers 按 visualViewport 写入） */
+        .h-layer {
+            position: fixed;
+            left: var(--hv-left, 0px);
+            top: var(--hv-top, 0px);
+            z-index: 60;
+            width: var(--hv-width, 100%);
+            height: var(--hv-height, 100%);
+            color: var(--text);
+            text-align: left;
+        }
+
+        .h-layer-peek {
+            z-index: 70;
+        }
+
+        .h-scrim {
+            position: absolute;
+            inset: 0;
+            background: var(--scrim);
+            touch-action: none;
+        }
+
+        .h-sheet {
+            position: absolute;
+            left: 0;
+            right: 0;
+            bottom: 0;
+            height: 86%;
+            display: flex;
+            flex-direction: column;
+            overflow: hidden;
+            padding: 0 env(safe-area-inset-right, 0px) env(safe-area-inset-bottom, 0px) env(safe-area-inset-left, 0px);
+            border-radius: 16px 16px 0 0;
+            background: var(--surface);
+            box-shadow: 0 -12px 32px rgba(0, 0, 0, 0.18);
+        }
+
+        .h-grabber {
+            flex: none;
+            width: 36px;
+            height: 5px;
+            margin: 7px auto 1px;
+            border-radius: 3px;
+            background: var(--line-strong);
+        }
+
+        .h-sheet .h-head {
+            background: var(--surface);
+        }
+
+        .h-peek-head {
+            flex: none;
+            display: flex;
+            align-items: center;
+            gap: 9px;
+            padding: 9px 12px;
+            border-bottom: 1px solid var(--line);
+            background: var(--surface-soft);
+        }
+
+        .h-peek-head .h-type {
+            flex: none;
+        }
+
+        .h-peek-titles {
+            min-width: 0;
+            flex: 1;
+            display: flex;
+            align-items: baseline;
+            gap: 8px;
+        }
+
+        .h-peek-title {
+            flex: none;
+            font-size: 13px;
+            font-weight: 650;
+            white-space: nowrap;
+        }
+
+        .h-peek-meta {
+            min-width: 0;
+            display: flex;
+            gap: 5px;
+            overflow: hidden;
+            color: var(--text-3);
+            font-size: 11.5px;
+            font-variant-numeric: tabular-nums;
+            white-space: nowrap;
+        }
+
+        .h-peek-code {
+            padding: 8px 10px 8px 4px;
+            overflow: hidden;
+            background: var(--output-bg);
+            color: var(--text);
+            font-family: var(--font-mono);
+            font-size: 12px;
+            line-height: 19px;
+        }
+
+        /* 不折行，长行在右边淡出 */
+        .h-peek-code .CodeContainer {
+            white-space: pre;
+            word-break: normal;
+            overflow-wrap: normal;
+            -webkit-mask-image: linear-gradient(90deg, #000 calc(100% - 28px), transparent);
+            mask-image: linear-gradient(90deg, #000 calc(100% - 28px), transparent);
+        }
+
+        .h-peek-foot {
+            flex: none;
+            display: flex;
+            flex-wrap: wrap;
+            justify-content: space-between;
+            gap: 2px 12px;
+            padding: 8px 12px;
+            border-top: 1px solid var(--line);
+            background: var(--surface-soft);
+            color: var(--text-3);
+            font-size: 11.5px;
+            font-variant-numeric: tabular-nums;
+            line-height: 1.4;
+        }
+
+        .h-peek-foot .is-warn,
+        .h-peek-note .is-warn {
+            color: var(--warning);
+            font-weight: 650;
+        }
+
+        /* 不能悬停时点 ⋯ 弹出：贴底，左右下各留 8px；iPad 这类宽屏最宽 520px 居中 */
+        .h-peek-sheet {
+            position: absolute;
+            left: 8px;
+            right: 8px;
+            bottom: calc(8px + env(safe-area-inset-bottom, 0px));
+            max-width: 520px;
+            max-height: calc(100% - 40px);
+            margin: 0 auto;
+            display: flex;
+            flex-direction: column;
+            overflow: hidden;
+            border-radius: 18px;
+            background: var(--surface);
+            box-shadow: 0 -8px 30px rgba(0, 0, 0, 0.2), 0 0 0 0.5px var(--line);
+        }
+
+        .h-peek-sheet .h-peek-head {
+            padding: 6px 8px 10px 14px;
+            border-bottom: 0;
+            background: transparent;
+        }
+
+        .h-peek-sheet .h-peek-titles {
+            flex-direction: column;
+            align-items: flex-start;
+            gap: 2px;
+        }
+
+        .h-peek-sheet .h-peek-title {
+            font-size: 15px;
+        }
+
+        /* 矮屏（小手机竖屏、手机横屏）放不下 20 行时代码区变矮、可以上下滚，下面的行数和大记录提醒不被裁掉 */
+        .h-peek-body {
+            min-height: 0;
+            flex: 1;
+            display: flex;
+            flex-direction: column;
+            overflow: hidden;
+            padding: 0 12px;
+        }
+
+        .h-peek-body .h-peek-code {
+            min-height: 0;
+            overflow: hidden auto;
+            overscroll-behavior: contain;
+            border: 1px solid var(--line);
+            border-radius: 11px;
+        }
+
+        .h-peek-note {
+            flex: none;
+            display: flex;
+            flex-wrap: wrap;
+            justify-content: space-between;
+            gap: 2px 10px;
+            padding: 7px 4px 0;
+            color: var(--text-3);
+            font-size: 12px;
+            font-variant-numeric: tabular-nums;
+        }
+
+        .h-peek-acts {
+            flex: none;
+            display: grid;
+            grid-template-columns: repeat(3, minmax(0, 1fr));
+            gap: 8px;
+            padding: 12px;
+        }
+
+        .h-peek-acts .btn {
+            height: 42px;
+            border-radius: 11px;
+            font-size: 14px;
+        }
+
+        .h-peek-acts .btn .inline-icon {
+            width: 16px;
+            height: 16px;
+        }
+
+        /* 手机上没有悬停：删除一开始就用红字 */
+        .h-peek-acts .h-danger {
+            color: var(--danger);
+        }
+
         /* ==== 窄屏 ==== */
         @media (max-width: 820px) {
 
@@ -1401,6 +2204,51 @@
         <symbol id="icon-trash" viewBox="0 0 24 24">
             <path d="M3 6h18M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"></path>
         </symbol>
+        <symbol id="icon-history" viewBox="0 0 24 24">
+            <path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"></path>
+            <path d="M3 3v5h5"></path>
+            <path d="M12 7v5l4 2"></path>
+        </symbol>
+        <symbol id="icon-history-off" viewBox="0 0 24 24">
+            <path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"></path>
+            <path d="M3 3v5h5"></path>
+            <path d="M18.4 5.6 5.6 18.4"></path>
+        </symbol>
+        <symbol id="icon-settings" viewBox="0 0 24 24">
+            <path d="M20 7h-9"></path>
+            <path d="M14 17H5"></path>
+            <circle cx="17" cy="17" r="3"></circle>
+            <circle cx="7" cy="7" r="3"></circle>
+        </symbol>
+        <symbol id="icon-x" viewBox="0 0 24 24">
+            <path d="M18 6 6 18M6 6l12 12"></path>
+        </symbol>
+        <symbol id="icon-chevron-left" viewBox="0 0 24 24">
+            <path d="m15 18-6-6 6-6"></path>
+        </symbol>
+        <symbol id="icon-more" viewBox="0 0 24 24">
+            <circle cx="5" cy="12" r="1.2"></circle>
+            <circle cx="12" cy="12" r="1.2"></circle>
+            <circle cx="19" cy="12" r="1.2"></circle>
+        </symbol>
+        <symbol id="icon-download" viewBox="0 0 24 24">
+            <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
+            <path d="m7 10 5 5 5-5"></path>
+            <path d="M12 15V3"></path>
+        </symbol>
+        <symbol id="icon-upload" viewBox="0 0 24 24">
+            <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
+            <path d="m17 8-5-5-5 5"></path>
+            <path d="M12 3v12"></path>
+        </symbol>
+        <symbol id="icon-lock" viewBox="0 0 24 24">
+            <rect width="16" height="11" x="4" y="11" rx="2"></rect>
+            <path d="M8 11V7a4 4 0 0 1 8 0v4"></path>
+        </symbol>
+        <symbol id="icon-load" viewBox="0 0 24 24">
+            <path d="M20 4v7a4 4 0 0 1-4 4H4"></path>
+            <path d="m9 10-5 5 5 5"></path>
+        </symbol>
     </svg>
 
     <header class="topbar">
@@ -1415,6 +2263,18 @@
                 <span class="kbd" id="kbdModifier">⌘</span><span class="kbd">↩</span>
                 <span data-i18n="btnFormat">格式化</span>
             </span>
+
+            <!-- 历史记录：桌面是按钮下方的弹层，鼠标停在一条上时左边出预览卡；窄屏的底部面板和不能悬停时的预览卡在 body 末尾
+                 （顶栏有 backdrop-filter，里面的 fixed 元素会相对顶栏定位）。导入用的文件框也放在这里，点它不算点到历史外面 -->
+            <div class="preference-control" id="history-control" data-auto="on">
+                <button class="preference-trigger" id="history-trigger" type="button" aria-label="历史记录" title="历史记录" aria-expanded="false" aria-haspopup="dialog">
+                    <svg class="inline-icon history-icon-on" aria-hidden="true"><use href="#icon-history"></use></svg>
+                    <svg class="inline-icon history-icon-off" aria-hidden="true"><use href="#icon-history-off"></use></svg>
+                </button>
+                <div class="h-pop" id="history-pop" role="dialog" aria-labelledby="historyTitle" tabindex="-1" hidden></div>
+                <div class="h-peek" id="history-peek" aria-hidden="true" hidden></div>
+                <input type="file" id="history-file" accept="application/json,.json" hidden>
+            </div>
 
             <div class="preference-control" id="theme-control" data-value="auto">
                 <button class="preference-trigger" id="theme-trigger" type="button" aria-label="色彩模式" aria-expanded="false">
@@ -1530,6 +2390,16 @@
                 </div>
             </section>
         </main>
+    </div>
+
+    <!-- 历史记录的底部面板（窄屏）和预览卡（不能悬停的设备点 ⋯ 打开）：按可视视口定位 -->
+    <div class="h-layer" id="history-sheet-layer" hidden>
+        <div class="h-scrim" data-act="close"></div>
+        <section class="h-sheet" id="history-sheet" role="dialog" aria-modal="true" aria-labelledby="historyTitle" tabindex="-1"></section>
+    </div>
+    <div class="h-layer h-layer-peek" id="history-peek-layer" hidden>
+        <div class="h-scrim" data-act="peek-close"></div>
+        <section class="h-peek-sheet" id="history-peek-sheet" role="dialog" aria-modal="true" tabindex="-1"></section>
     </div>
 
         <script>
@@ -2103,7 +2973,8 @@
                 return html;
             }
 
-            function formatJSON() {
+            // options.record 为 false 时不记入历史（填示例、从历史载入）
+            function formatJSON(options) {
                 const rawInput = document.getElementById('input').value;
                 const input = rawInput.trim();
                 const output = document.getElementById('output');
@@ -2127,6 +2998,10 @@
                     reportJSONError(rawInput, e, 'panel');
                     updateOutputInfo();
                     updateToggleButton();
+                    return;
+                }
+                if (!options || options.record !== false) {
+                    scheduleHistoryRecord(input, currentJSON);
                 }
             }
 
@@ -2149,8 +3024,9 @@
                 onIndentChange();
             }
 
+            // 历史设置里的条数按钮借用了 .indent-opt 的样式，没有 data-indent，不归这里管
             function syncIndentButtons(value) {
-                document.querySelectorAll('.indent-opt').forEach(option => {
+                document.querySelectorAll('.indent-opt[data-indent]').forEach(option => {
                     option.setAttribute('aria-pressed', String(option.dataset.indent === value));
                 });
             }
@@ -2292,8 +3168,9 @@
                 }
 
                 clearJSONError();
+                let parsed;
                 try {
-                    const parsed = parseJSONInput(input);
+                    parsed = parseJSONInput(input);
                     const compressed = JSON.stringify(parsed);
                     output.innerHTML = wrapCodeHTML(escapeHtml(compressed), 1);
                     showToast(getText('toastCompressSuccess') + (input.length - compressed.length) + getText('toastCompressChars'), 'success');
@@ -2304,7 +3181,9 @@
                     reportJSONError(rawInput, e, 'panel');
                     updateOutputInfo();
                     updateToggleButton();
+                    return;
                 }
+                scheduleHistoryRecord(input, parsed);
             }
 
             function validateJSON() {
@@ -2410,7 +3289,8 @@
                 });
             }
 
-            function showToast(message, type, duration = 3000) {
+            // action：{ label, run }，提示右侧多一个按钮（如历史记录的「撤销」），点了就收起提示再执行
+            function showToast(message, type, duration = 3000, action) {
                 // 移除已存在的toast
                 const existingToast = document.querySelector('.toast');
                 if (existingToast) {
@@ -2419,9 +3299,25 @@
 
                 // 创建新的toast
                 const toast = document.createElement('div');
-                toast.className = `toast ${type}`;
+                toast.className = type ? `toast ${type}` : 'toast';
                 toast.setAttribute('role', type === 'error' ? 'alert' : 'status');
-                toast.textContent = message;
+                if (action) {
+                    const text = document.createElement('span');
+                    text.className = 'toast-text';
+                    text.textContent = message;
+                    const button = document.createElement('button');
+                    button.type = 'button';
+                    button.className = 'toast-act';
+                    button.textContent = action.label;
+                    button.addEventListener('click', () => {
+                        toast.remove();
+                        action.run();
+                    }, { once: true });
+                    toast.classList.add('has-action');
+                    toast.append(text, button);
+                } else {
+                    toast.textContent = message;
+                }
                 placeToast(toast);
                 document.body.appendChild(toast);
 
@@ -2861,10 +3757,1679 @@
                     input.value = exampleData[getLang()] || exampleData.zh;
                     refreshInputEditor();
                     updateInputInfo();
-                    formatJSON();
+                    // 填示例不记入历史
+                    formatJSON({ record: false });
                     showToast(getText('toastFillExample'), 'success');
                 }
             }
+
+            // ==== 历史记录：纯函数（json.history.test.js 单独加载这一段） ====
+            // 规则见 Docs/history-design.html 第 05 节：单条超过 1 MB 不记，512 KB 以上提醒载入会慢；
+            // 预览卡用记下时存好的前 20 行（2 空格缩进，每行最多 200 个字符），列表那一行是压缩后的前 160 个字符
+            const HISTORY_MAX_BYTES = 1024 * 1024;
+            const HISTORY_BIG_BYTES = 512 * 1024;
+            const HISTORY_HEAD_LINES = 20;
+            const HISTORY_HEAD_LINE_CHARS = 200;
+            const HISTORY_PREVIEW_CHARS = 160;
+            const HISTORY_LIMITS = [20, 50, 100];
+            const HISTORY_DEFAULT_LIMIT = 50;
+            const HISTORY_EXPORT_FORMAT = 'json-formatter-history';
+            const HISTORY_EXPORT_VERSION = 1;
+
+            // 导入文件的大小上限：导出最多 100 条，每条是不超过 1 MB 的合法 JSON，写进导出文件时转义至多翻一倍，另留 1 MB 给时间和缩进。
+            // 比这还大的不可能是本页导出的，不读进内存，免得误选巨大的 JSON 时卡死甚至撑崩页面
+            const HISTORY_IMPORT_MAX_BYTES = Math.max(...HISTORY_LIMITS) * HISTORY_MAX_BYTES * 2 + HISTORY_MAX_BYTES;
+
+            // UTF-8 字节数：逐个码元累加，不为 1 MB 的文本再分配一份缓冲；落单的代理项按 U+FFFD 算 3 个字节，与 TextEncoder 一致
+            function historyByteSize(text) {
+                let bytes = 0;
+                for (let i = 0; i < text.length; i++) {
+                    const code = text.charCodeAt(i);
+                    if (code < 0x80) {
+                        bytes += 1;
+                    } else if (code < 0x800) {
+                        bytes += 2;
+                    } else if (code >= 0xd800 && code <= 0xdbff && i + 1 < text.length) {
+                        const next = text.charCodeAt(i + 1);
+                        if (next >= 0xdc00 && next <= 0xdfff) {
+                            bytes += 4;
+                            i++;
+                        } else {
+                            bytes += 3;
+                        }
+                    } else {
+                        bytes += 3;
+                    }
+                }
+                return bytes;
+            }
+
+            // 判重用的指纹（cyrb53）：只用来缩小范围，指纹相同时还要比原文，碰撞不会把两条不同的记录当成一条
+            function historyHash(text) {
+                let h1 = 0xdeadbeef;
+                let h2 = 0x41c6ce57;
+                for (let i = 0; i < text.length; i++) {
+                    const code = text.charCodeAt(i);
+                    h1 = Math.imul(h1 ^ code, 2654435761);
+                    h2 = Math.imul(h2 ^ code, 1597334677);
+                }
+                h1 = Math.imul(h1 ^ (h1 >>> 16), 2246822507) ^ Math.imul(h2 ^ (h2 >>> 13), 3266489909);
+                h2 = Math.imul(h2 ^ (h2 >>> 16), 2246822507) ^ Math.imul(h1 ^ (h1 >>> 13), 3266489909);
+                return (4294967296 * (2097151 & h2) + (h1 >>> 0)).toString(16).padStart(14, '0');
+            }
+
+            // 截到 max 个码元；截断处是半个代理对时一并去掉，免得显示成乱码
+            function clipHistoryText(text, max) {
+                if (text.length <= max) {
+                    return text;
+                }
+                const last = text.charCodeAt(max - 1);
+                return text.slice(0, last >= 0xd800 && last <= 0xdbff ? max - 1 : max);
+            }
+
+            // 字符串和 key 先截到 max 再转义：一行最多显示 max 个字符，为很长的值拼出整串没有意义。
+            // 截短后补上的右引号落在 max 之后，会和多出来的部分一起被截掉
+            function historyJSONString(text, max) {
+                return JSON.stringify(text.length > max ? text.slice(0, max) : text);
+            }
+
+            function historyPrimitive(value, max) {
+                return typeof value === 'string' ? historyJSONString(value, max) : JSON.stringify(value);
+            }
+
+            // 格式化后共几行：与 JSON.stringify(value, null, 2) 的行数相同，只计数、不拼字符串
+            function countHistoryLines(value) {
+                if (value === null || typeof value !== 'object') {
+                    return 1;
+                }
+                const children = Array.isArray(value) ? value : Object.values(value);
+                if (children.length === 0) {
+                    return 1;
+                }
+                let lines = 2;
+                for (let i = 0; i < children.length; i++) {
+                    lines += countHistoryLines(children[i]);
+                }
+                return lines;
+            }
+
+            // 预览卡的前 20 行：与 JSON.stringify(value, null, 2) 的前 20 行相同，够 20 行就停
+            function buildHistoryHead(value) {
+                const max = HISTORY_HEAD_LINE_CHARS;
+                const lines = [];
+                const push = text => lines.push(clipHistoryText(text, max));
+                const walk = (node, depth, prefix, comma) => {
+                    const pad = '  '.repeat(depth);
+                    const tail = comma ? ',' : '';
+                    if (node === null || typeof node !== 'object') {
+                        push(pad + prefix + historyPrimitive(node, max) + tail);
+                        return;
+                    }
+                    const isArray = Array.isArray(node);
+                    const keys = isArray ? null : Object.keys(node);
+                    const size = isArray ? node.length : keys.length;
+                    if (size === 0) {
+                        push(pad + prefix + (isArray ? '[]' : '{}') + tail);
+                        return;
+                    }
+                    push(pad + prefix + (isArray ? '[' : '{'));
+                    for (let i = 0; i < size && lines.length < HISTORY_HEAD_LINES; i++) {
+                        const childPrefix = isArray ? '' : historyJSONString(keys[i], max) + ': ';
+                        walk(isArray ? node[i] : node[keys[i]], depth + 1, childPrefix, i < size - 1);
+                    }
+                    if (lines.length < HISTORY_HEAD_LINES) {
+                        push(pad + (isArray ? ']' : '}') + tail);
+                    }
+                };
+                walk(value, 0, '', false);
+                return lines;
+            }
+
+            // 列表那一行：压缩 JSON 的前 160 个字符，够长就停；停下后补上的括号落在 160 之后，会被截掉
+            function buildHistoryPreview(value) {
+                const max = HISTORY_PREVIEW_CHARS;
+                let out = '';
+                const walk = node => {
+                    if (node === null || typeof node !== 'object') {
+                        out += historyPrimitive(node, max);
+                        return;
+                    }
+                    const isArray = Array.isArray(node);
+                    const keys = isArray ? null : Object.keys(node);
+                    const size = isArray ? node.length : keys.length;
+                    out += isArray ? '[' : '{';
+                    for (let i = 0; i < size && out.length < max; i++) {
+                        if (i) {
+                            out += ',';
+                        }
+                        if (!isArray) {
+                            out += historyJSONString(keys[i], max) + ':';
+                        }
+                        walk(isArray ? node[i] : node[keys[i]]);
+                    }
+                    out += isArray ? ']' : '}';
+                };
+                walk(value);
+                return clipHistoryText(out, max);
+            }
+
+            // 一条记录的摘要。顶层是字符串、数字、布尔值、null 时 kind 就是 string、number、boolean、null，count 记 0
+            function summarizeHistoryValue(value) {
+                const isArray = Array.isArray(value);
+                const isObject = value !== null && typeof value === 'object';
+                return {
+                    kind: isArray ? 'array' : isObject ? 'object' : value === null ? 'null' : typeof value,
+                    count: isArray ? value.length : isObject ? Object.keys(value).length : 0,
+                    lines: countHistoryLines(value),
+                    head: buildHistoryHead(value),
+                    preview: buildHistoryPreview(value)
+                };
+            }
+
+            // 预览卡和列表那一行的高亮：按 token 套结果区的类名。文字可能截在字符串中间，没闭合的字符串照样按字符串处理
+            const HISTORY_TOKEN_PATTERN = /"(?:[^"\\]|\\.?)*"?|-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?|true|false|null|[{}[\],:]|\s+|[^"{}[\],:\s]+/g;
+
+            function highlightJSONText(text, spaced) {
+                const tokens = text.match(HISTORY_TOKEN_PATTERN) || [];
+                let html = '';
+                for (let i = 0; i < tokens.length; i++) {
+                    const token = tokens[i];
+                    if (token[0] === '"') {
+                        // 后面（跳过空白）紧跟冒号的是 key
+                        let next = i + 1;
+                        while (next < tokens.length && !tokens[next].trim()) {
+                            next++;
+                        }
+                        html += `<span class="${tokens[next] === ':' ? 'PropertyName' : 'String'}">${escapeHtml(token)}</span>`;
+                    } else if (/^-?\d/.test(token)) {
+                        html += `<span class="Number">${token}</span>`;
+                    } else if (token === 'true' || token === 'false') {
+                        html += `<span class="Boolean">${token}</span>`;
+                    } else if (token === 'null') {
+                        html += `<span class="Null">${token}</span>`;
+                    } else if (token === '{' || token === '}') {
+                        html += `<span class="ObjectBrace">${token}</span>`;
+                    } else if (token === '[' || token === ']') {
+                        html += `<span class="ArrayBrace">${token}</span>`;
+                    } else if (token === ',') {
+                        html += `<span class="Comma">,</span>${spaced ? ' ' : ''}`;
+                    } else if (token === ':') {
+                        html += spaced ? ': ' : ':';
+                    } else {
+                        html += escapeHtml(token);
+                    }
+                }
+                return html;
+            }
+
+            function formatHistorySize(bytes) {
+                if (bytes < 1024) {
+                    return `${bytes} B`;
+                }
+                const kb = bytes / 1024;
+                if (kb < 100) {
+                    return `${kb.toFixed(1)} KB`;
+                }
+                if (Math.round(kb) < 1024) {
+                    return `${Math.round(kb)} KB`;
+                }
+                return `${(kb / 1024).toFixed(1)} MB`;
+            }
+
+            // 按本地日期分组；晚于「现在」的时间（改过系统时间）也算今天
+            function historyDayKey(time, now) {
+                const today = new Date(now);
+                const startOfToday = new Date(today.getFullYear(), today.getMonth(), today.getDate()).getTime();
+                if (time >= startOfToday) {
+                    return 'today';
+                }
+                const startOfYesterday = new Date(today.getFullYear(), today.getMonth(), today.getDate() - 1).getTime();
+                return time >= startOfYesterday ? 'yesterday' : 'earlier';
+            }
+
+            const HISTORY_MONTHS_EN = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
+            // 时间的几个部分：今天 / 昨天只写时刻，更早的写日期，不是今年的再带年份
+            function historyTimeParts(time, now, lang) {
+                const date = new Date(time);
+                const sameYear = date.getFullYear() === new Date(now).getFullYear();
+                const month = date.getMonth();
+                const day = date.getDate();
+                const dateText = lang === 'zh'
+                    ? `${sameYear ? '' : date.getFullYear() + '年'}${month + 1}月${day}日`
+                    : `${HISTORY_MONTHS_EN[month]} ${day}${sameYear ? '' : ', ' + date.getFullYear()}`;
+                const pad = n => String(n).padStart(2, '0');
+                return {
+                    day: historyDayKey(time, now),
+                    date: dateText,
+                    time: `${pad(date.getHours())}:${pad(date.getMinutes())}`
+                };
+            }
+
+            function sortHistoryEntries(entries) {
+                return entries.slice().sort((a, b) => (b.lastUsedAt - a.lastUsedAt) || (b.createdAt - a.createdAt) || (a.id < b.id ? 1 : a.id > b.id ? -1 : 0));
+            }
+
+            // 超过条数上限时留最近用过的
+            function trimHistoryEntries(entries, limit) {
+                const sorted = sortHistoryEntries(entries);
+                return { keep: sorted.slice(0, limit), drop: sorted.slice(limit) };
+            }
+
+            function buildHistoryExport(records, now) {
+                return {
+                    format: HISTORY_EXPORT_FORMAT,
+                    version: HISTORY_EXPORT_VERSION,
+                    exportedAt: new Date(now).toISOString(),
+                    records: records.map(record => ({
+                        content: record.content,
+                        createdAt: new Date(record.createdAt).toISOString(),
+                        lastUsedAt: new Date(record.lastUsedAt).toISOString()
+                    }))
+                };
+            }
+
+            function historyExportFileName(now) {
+                const date = new Date(now);
+                const pad = n => String(n).padStart(2, '0');
+                return `json-formatter-history-${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}.json`;
+            }
+
+            function parseHistoryTime(value, fallback) {
+                const time = typeof value === 'string' || typeof value === 'number' ? new Date(value).getTime() : NaN;
+                return Number.isFinite(time) ? time : fallback;
+            }
+
+            // 只认本页导出的格式；整份不是这个格式时抛 history-format。单条内容不是非空字符串的计入 invalid，
+            // 内容能否解析、是否超过 1 MB 由调用方按记录时的规则再查
+            function parseHistoryImport(text, now) {
+                let data;
+                try {
+                    data = JSON.parse(text);
+                } catch (_) {
+                    throw new Error('history-format');
+                }
+                if (!data || data.format !== HISTORY_EXPORT_FORMAT || !Array.isArray(data.records)) {
+                    throw new Error('history-format');
+                }
+                const records = [];
+                let invalid = 0;
+                for (const item of data.records) {
+                    const content = item && typeof item.content === 'string' ? item.content.trim() : '';
+                    if (!content) {
+                        invalid++;
+                        continue;
+                    }
+                    const createdAt = parseHistoryTime(item.createdAt, now);
+                    records.push({ content, createdAt, lastUsedAt: parseHistoryTime(item.lastUsedAt, createdAt) });
+                }
+                return { records, invalid };
+            }
+
+            // 两个时间相差几个自然日（按本地日期算，不受夏令时影响）
+            function historyDaysBetween(time, now) {
+                const startOf = value => {
+                    const date = new Date(value);
+                    return new Date(date.getFullYear(), date.getMonth(), date.getDate()).getTime();
+                };
+                return Math.round((startOf(now) - startOf(time)) / 86400000);
+            }
+            // ==== 历史记录纯函数结束 ====
+
+            // ==== 历史记录：存储（记录存在 IndexedDB，设置存在 localStorage） ====
+            // entries 存摘要：打开列表、悬停预览只读它；contents 存原文：载入、复制、导出时才读。
+            // 写操作排进一条队列依次执行，连按两次格式化也不会记成两条
+            const HISTORY_DB_NAME = 'json-formatter-history';
+            const HISTORY_PREF_PREFIX = 'json-formatter-history-';
+
+            function readHistoryPref(name) {
+                try {
+                    return localStorage.getItem(HISTORY_PREF_PREFIX + name);
+                } catch (_) {
+                    return null;
+                }
+            }
+
+            function writeHistoryPref(name, value) {
+                try {
+                    localStorage.setItem(HISTORY_PREF_PREFIX + name, String(value));
+                } catch (_) {
+                    // 存不了设置时，这次打开期间仍按内存里的值
+                }
+            }
+
+            function loadHistoryPrefs() {
+                const limit = Number(readHistoryPref('limit'));
+                const exportedAt = Date.parse(readHistoryPref('exported-at') || '');
+                return {
+                    enabled: readHistoryPref('enabled') !== 'off',
+                    limit: HISTORY_LIMITS.includes(limit) ? limit : HISTORY_DEFAULT_LIMIT,
+                    exportedAt: Number.isFinite(exportedAt) ? exportedAt : null,
+                    introShown: readHistoryPref('intro-shown') === '1'
+                };
+            }
+
+            const historyPrefs = loadHistoryPrefs();
+
+            let historyDBPromise = null;
+
+            // 打不开（无痕模式、浏览器禁止存储）时记下 unavailable，之后不再重试；格式化不受影响
+            function openHistoryDB() {
+                if (!historyDBPromise) {
+                    historyDBPromise = new Promise((resolve, reject) => {
+                        const request = indexedDB.open(HISTORY_DB_NAME, 1);
+                        request.onupgradeneeded = () => {
+                            const db = request.result;
+                            if (!db.objectStoreNames.contains('entries')) {
+                                db.createObjectStore('entries', { keyPath: 'id' });
+                            }
+                            if (!db.objectStoreNames.contains('contents')) {
+                                db.createObjectStore('contents', { keyPath: 'id' });
+                            }
+                        };
+                        request.onsuccess = () => {
+                            const db = request.result;
+                            // 别的标签页要升级库、或浏览器清掉了数据时放开连接，下次用到再打开
+                            db.onversionchange = () => {
+                                db.close();
+                                historyDBPromise = null;
+                            };
+                            db.onclose = () => {
+                                historyDBPromise = null;
+                            };
+                            resolve(db);
+                        };
+                        request.onerror = () => reject(request.error || new Error('history-unavailable'));
+                    });
+                    historyDBPromise.catch(() => {
+                        historyState.unavailable = true;
+                    });
+                }
+                return historyDBPromise;
+            }
+
+            function idbRequest(request) {
+                return new Promise((resolve, reject) => {
+                    request.onsuccess = () => resolve(request.result);
+                    request.onerror = () => reject(request.error);
+                });
+            }
+
+            // 在一个事务里执行 fn(entries, contents)。fn 只能接着发这个事务的请求（同步发，或在请求的回调、微任务里发）；
+            // 等事务提交后才返回 fn 的结果，返回成功就说明已经写进去了
+            function withHistoryStores(mode, fn) {
+                const opening = openHistoryDB();
+                return opening.then(db => new Promise((resolve, reject) => {
+                    // 事务开不起来或中止时丢掉缓存的连接，下次用到重新打开：连接可能已经断了（如 iOS 切到后台后），
+                    // 留着它以后每次都失败。打开就失败的（无痕模式等）不经过这里，照旧不重试
+                    const fail = error => {
+                        if (historyDBPromise === opening) {
+                            historyDBPromise = null;
+                        }
+                        reject(error);
+                    };
+                    let tx;
+                    try {
+                        tx = db.transaction(['entries', 'contents'], mode);
+                    } catch (error) {
+                        fail(error);
+                        return;
+                    }
+                    let result;
+                    let failure = null;
+                    tx.oncomplete = () => (failure ? reject(failure) : resolve(result));
+                    tx.onabort = () => fail(failure || tx.error || new Error('history-abort'));
+                    Promise.resolve()
+                        .then(() => fn(tx.objectStore('entries'), tx.objectStore('contents')))
+                        .then(value => {
+                            result = value;
+                        }, error => {
+                            failure = error;
+                            try {
+                                tx.abort();
+                            } catch (_) {
+                                // 事务已经结束
+                            }
+                        });
+                }));
+            }
+
+            let historyTail = Promise.resolve();
+
+            // 写操作依次执行；前一个失败不挡后一个。队尾只留完成状态、不留结果：
+            // 导出的结果是全部原文，留在队尾上要等到下一次读写才释放
+            function queueHistory(task) {
+                const run = historyTail.then(task);
+                historyTail = run.then(() => undefined, () => undefined);
+                return run;
+            }
+
+            function newHistoryId() {
+                return Date.now().toString(36) + Math.random().toString(36).slice(2, 10);
+            }
+
+            function readHistoryEntries() {
+                return withHistoryStores('readonly', entries => idbRequest(entries.getAll())).then(sortHistoryEntries);
+            }
+
+            function readHistoryContent(id) {
+                return withHistoryStores('readonly', (entries, contents) => idbRequest(contents.get(id))).then(row => (row ? row.content : null));
+            }
+
+            // 记录前的准备：超过 1 MB 返回 too-big，否则带上要存的摘要。
+            // UTF-8 字节数不会少于码元数，码元数已超 1 MB 的直接算过大，不再逐个码元扫一遍（几十 MB 的输入要扫几十毫秒）
+            function prepareHistoryRecord(content, value) {
+                const size = content.length <= HISTORY_MAX_BYTES ? historyByteSize(content) : -1;
+                if (size < 0 || size > HISTORY_MAX_BYTES) {
+                    return { status: 'too-big' };
+                }
+                return { status: 'ok', size, hash: historyHash(content), summary: summarizeHistoryValue(value) };
+            }
+
+            // 指纹和大小都相同的记录再读原文比较；同一事务里刚加进去的记录也读得到
+            function findHistoryDuplicate(list, contents, item) {
+                return list
+                    .filter(entry => entry.hash === item.hash && entry.size === item.size)
+                    .reduce((found, entry) => found.then(match => match || idbRequest(contents.get(entry.id))
+                        .then(row => (row && row.content === item.content ? entry : null))), Promise.resolve(null));
+            }
+
+            // 一批记录在同一个事务里合并：内容已有的算重复（自动记录时把那条移到最前，导入时跳过），
+            // 新的就新增，最后按条数上限删掉最早的。items 的每一项：prepareHistoryRecord 的结果加上 content、createdAt、lastUsedAt
+            function mergeHistoryRecords(items, mode) {
+                return withHistoryStores('readwrite', (entries, contents) => idbRequest(entries.getAll()).then(list => {
+                    const known = list.slice();
+                    const added = [];
+                    let duplicates = 0;
+                    let bumped = false;
+                    return items.reduce((chain, item) => chain.then(() => findHistoryDuplicate(known, contents, item).then(same => {
+                        if (same) {
+                            duplicates++;
+                            if (mode === 'record' && item.lastUsedAt > same.lastUsedAt) {
+                                same.lastUsedAt = item.lastUsedAt;
+                                entries.put(same);
+                                bumped = true;
+                            }
+                            return;
+                        }
+                        const entry = Object.assign({
+                            id: newHistoryId(),
+                            createdAt: item.createdAt,
+                            lastUsedAt: item.lastUsedAt,
+                            size: item.size,
+                            hash: item.hash
+                        }, item.summary);
+                        entries.add(entry);
+                        contents.add({ id: entry.id, content: item.content });
+                        known.push(entry);
+                        added.push(entry.id);
+                    })), Promise.resolve()).then(() => {
+                        const limit = historyPrefs.limit;
+                        const { drop } = trimHistoryEntries(known, limit);
+                        drop.forEach(entry => {
+                            entries.delete(entry.id);
+                            contents.delete(entry.id);
+                        });
+                        const dropped = new Set(drop.map(entry => entry.id));
+                        const kept = added.filter(id => !dropped.has(id)).length;
+                        // trimmed：这一批新加的记录里，合并后超过条数上限、当场又被删掉的条数
+                        return { added: kept, trimmed: added.length - kept, limit, duplicates, bumped };
+                    });
+                }));
+            }
+
+            // 载入时把那条移到最前；撤销载入时只在这期间没再用过它的情况下改回原来的时间
+            function setHistoryLastUsed(id, time, onlyIf) {
+                return withHistoryStores('readwrite', entries => idbRequest(entries.get(id)).then(entry => {
+                    if (!entry || (onlyIf !== undefined && entry.lastUsedAt !== onlyIf)) {
+                        return false;
+                    }
+                    entry.lastUsedAt = time;
+                    entries.put(entry);
+                    return true;
+                }));
+            }
+
+            // 删除前把摘要和原文取出来，撤销时原样放回
+            function removeHistoryRecord(id) {
+                return withHistoryStores('readwrite', (entries, contents) => Promise.all([idbRequest(entries.get(id)), idbRequest(contents.get(id))]).then(([entry, row]) => {
+                    if (!entry) {
+                        return null;
+                    }
+                    entries.delete(id);
+                    contents.delete(id);
+                    return { entry, content: row ? row.content : null };
+                }));
+            }
+
+            function putBackHistoryRecord(removed) {
+                return withHistoryStores('readwrite', (entries, contents) => {
+                    entries.put(removed.entry);
+                    if (removed.content !== null) {
+                        contents.put({ id: removed.entry.id, content: removed.content });
+                    }
+                    return idbRequest(entries.getAll()).then(list => {
+                        trimHistoryEntries(list, historyPrefs.limit).drop.forEach(entry => {
+                            entries.delete(entry.id);
+                            contents.delete(entry.id);
+                        });
+                    });
+                });
+            }
+
+            // 按上限删掉最早的。要删的比 allowed（用户确认过的条数）多时一条不删，返回 { ask: 实际要删的条数 }：
+            // 别的标签页可能刚加了记录，这一页列表里的条数是旧的
+            function trimHistoryStore(limit, allowed) {
+                return withHistoryStores('readwrite', (entries, contents) => idbRequest(entries.getAll()).then(list => {
+                    const { drop } = trimHistoryEntries(list, limit);
+                    if (drop.length > allowed) {
+                        return { ask: drop.length };
+                    }
+                    drop.forEach(entry => {
+                        entries.delete(entry.id);
+                        contents.delete(entry.id);
+                    });
+                    return { dropped: drop.length };
+                }));
+            }
+
+            function clearHistoryStore() {
+                return withHistoryStores('readwrite', (entries, contents) => {
+                    entries.clear();
+                    contents.clear();
+                });
+            }
+
+            function readHistoryExportRecords() {
+                return withHistoryStores('readonly', (entries, contents) => Promise.all([idbRequest(entries.getAll()), idbRequest(contents.getAll())]))
+                    .then(([list, rows]) => {
+                        const byId = new Map(rows.map(row => [row.id, row.content]));
+                        return sortHistoryEntries(list)
+                            .filter(entry => typeof byId.get(entry.id) === 'string')
+                            .map(entry => ({ content: byId.get(entry.id), createdAt: entry.createdAt, lastUsedAt: entry.lastUsedAt }));
+                    });
+            }
+
+            // 格式化、压缩成功后调用：放到下一轮事件循环里算摘要、写库，不拖慢这次渲染
+            function scheduleHistoryRecord(content, value) {
+                if (!historyPrefs.enabled) {
+                    return;
+                }
+                setTimeout(() => recordHistory(content, value), 0);
+            }
+
+            function recordHistory(content, value) {
+                const prepared = prepareHistoryRecord(content, value);
+                if (prepared.status === 'too-big') {
+                    showToast(getText('historyTooBig'));
+                    return Promise.resolve(prepared.status);
+                }
+                if (prepared.status !== 'ok') {
+                    return Promise.resolve(prepared.status);
+                }
+                const now = Date.now();
+                const item = Object.assign({ content, createdAt: now, lastUsedAt: now }, prepared);
+                return queueHistory(() => mergeHistoryRecords([item], 'record')).then(result => {
+                    if (result.added && !historyPrefs.introShown) {
+                        historyPrefs.introShown = true;
+                        writeHistoryPref('intro-shown', '1');
+                        showToast(getText('historyIntro'), 'success', 6000);
+                    }
+                    refreshHistoryIfOpen();
+                    return result.added ? 'added' : 'bumped';
+                }, error => {
+                    reportHistoryError(error);
+                    return 'failed';
+                });
+            }
+
+            // 存不了（unavailable）时不提示，打开历史时再说明；其余失败（如空间不够）提示一次
+            function reportHistoryError(error) {
+                if (historyState.unavailable) {
+                    return;
+                }
+                console.warn('历史记录读写失败', error);
+                showToast(getText('historyStoreFailed'), 'error');
+            }
+            // ==== 历史记录存储结束 ====
+
+            // ==== 历史记录：界面（顶栏按钮、弹层或底部面板、悬停预览卡、iPhone 的预览卡） ====
+            const HISTORY_PEEK_DELAY = 300;
+            const HISTORY_PEEK_MAX = 440;
+            const HISTORY_PEEK_MIN = 300;
+            const HISTORY_PEEK_GAP = 10;
+            const HISTORY_PEEK_EDGE = 12;
+            const HISTORY_UNDO_MS = 5000;
+
+            const historyControl = document.getElementById('history-control');
+            const historyTrigger = document.getElementById('history-trigger');
+            const historyPop = document.getElementById('history-pop');
+            const historyPeek = document.getElementById('history-peek');
+            const historyFileInput = document.getElementById('history-file');
+            const historySheetLayer = document.getElementById('history-sheet-layer');
+            const historySheet = document.getElementById('history-sheet');
+            const historyPeekLayer = document.getElementById('history-peek-layer');
+            const historyPeekSheet = document.getElementById('history-peek-sheet');
+
+            // 面板形态按宽度：窄屏（iPhone 竖屏）用底部面板，其余用弹层；有没有悬停按设备判断，不看宽度
+            const historySheetQuery = window.matchMedia('(max-width: 640px)');
+            const historyHoverQuery = window.matchMedia('(hover: hover) and (pointer: fine)');
+
+            const historyState = {
+                open: false,
+                mode: 'pop',
+                view: 'list',
+                confirm: null,
+                entries: [],
+                loaded: false,
+                unavailable: false,
+                currentHash: '',
+                currentSize: -1,
+                hoverId: null,
+                peekId: null,
+                peekTimer: 0,
+                sheetPeekId: null
+            };
+
+            function canHoverHistory() {
+                return historyHoverQuery.matches;
+            }
+
+            function historyContainer() {
+                return historyState.mode === 'sheet' ? historySheet : historyPop;
+            }
+
+            function historyIcon(name) {
+                return `<svg class="inline-icon" aria-hidden="true"><use href="#icon-${name}"></use></svg>`;
+            }
+
+            function formatHistoryNumber(n) {
+                return getLang() === 'en' ? Number(n).toLocaleString('en-US') : String(n);
+            }
+
+            // 英文按单复数取文案：有 key + 'One' 且 n 为 1 时用它
+            function historyCountText(key, n, args) {
+                const table = translations[getLang()];
+                const template = (n === 1 && table[key + 'One']) || table[key] || key;
+                return fillTemplate(template, Object.assign({ n: formatHistoryNumber(n) }, args));
+            }
+
+            const HISTORY_DAY_TEXT = { today: 'historyToday', yesterday: 'historyYesterday', earlier: 'historyEarlier' };
+
+            // 「今天 09:47」「昨天 18:20」「12月3日 10:15」
+            function historyWhenLabel(time) {
+                const parts = historyTimeParts(time, Date.now(), getLang());
+                const day = parts.day === 'earlier' ? parts.date : getText(HISTORY_DAY_TEXT[parts.day]);
+                return fillTemplate(getText('historyWhen'), { day, time: parts.time });
+            }
+
+            // 列表行和预览卡左边的类型标记；对象、数组以外是顶层的标量
+            const HISTORY_KIND_MARKS = { object: '{}', array: '[]', string: '""', number: '123', boolean: 'T/F', null: '∅' };
+            const HISTORY_SCALAR_TEXT = { string: 'historyString', number: 'historyNumber', boolean: 'historyBoolean', null: 'historyNull' };
+
+            function historyKindMark(entry) {
+                return HISTORY_KIND_MARKS[entry.kind] || HISTORY_KIND_MARKS.object;
+            }
+
+            function historyKindText(entry) {
+                if (entry.kind === 'array') {
+                    return `${getText('historyArray')} · ${historyCountText('historyItems', entry.count)}`;
+                }
+                if (HISTORY_SCALAR_TEXT[entry.kind]) {
+                    return getText(HISTORY_SCALAR_TEXT[entry.kind]);
+                }
+                return `${getText('historyObject')} · ${historyCountText('historyKeys', entry.count)}`;
+            }
+
+            function historyUsageText() {
+                const total = historyState.entries.reduce((sum, entry) => sum + entry.size, 0);
+                return `${historyCountText('historyCount', historyState.entries.length)} · ${formatHistorySize(total)}`;
+            }
+
+            // 上次导出：底栏用短的（刚刚 / 今天 / 昨天 / 9 天前），设置页用长的（今天 14:40 / 11月26日（9 天前））
+            function historyExportedText(style) {
+                const time = historyPrefs.exportedAt;
+                if (!time) {
+                    return null;
+                }
+                const now = Date.now();
+                const parts = historyTimeParts(time, now, getLang());
+                const ago = historyCountText('historyDaysAgo', historyDaysBetween(time, now));
+                if (style === 'short') {
+                    if (now - time < 60000) {
+                        return getText('historyJustNow');
+                    }
+                    return parts.day === 'earlier' ? ago : getText(HISTORY_DAY_TEXT[parts.day]);
+                }
+                if (parts.day !== 'earlier') {
+                    return fillTemplate(getText('historyWhen'), { day: getText(HISTORY_DAY_TEXT[parts.day]), time: parts.time });
+                }
+                return fillTemplate(getText('historyDateAgo'), { date: parts.date, ago });
+            }
+
+            function isCurrentHistoryEntry(entry) {
+                return !!historyState.currentHash && entry.hash === historyState.currentHash && entry.size === historyState.currentSize;
+            }
+
+            // 打开时算一次输入框内容的指纹，列表里内容相同的那条标「当前」
+            function updateHistoryCurrent() {
+                const text = document.getElementById('input').value.trim();
+                const size = text && text.length <= HISTORY_MAX_BYTES ? historyByteSize(text) : -1;
+                historyState.currentSize = size;
+                historyState.currentHash = size > 0 && size <= HISTORY_MAX_BYTES ? historyHash(text) : '';
+            }
+
+            function historyHeadHTML() {
+                const sheet = historyState.mode === 'sheet';
+                const done = sheet ? `<button class="h-done" type="button" data-act="close">${getText('historyDone')}</button>` : '';
+                if (historyState.view === 'settings') {
+                    const back = getText('historyBack');
+                    return `<div class="h-head"><button class="h-icon-btn" type="button" data-act="view-list" aria-label="${back}" title="${back}">${historyIcon('chevron-left')}</button>`
+                        + `<span class="h-head-title" id="historyTitle">${getText('historySettings')}</span><span class="h-spacer"></span>${done}</div>`;
+                }
+                const ready = historyState.loaded && !historyState.unavailable;
+                const settings = getText('historySettings');
+                const usage = ready ? `<span class="panel-info">${historyUsageText()}</span>` : '';
+                const gear = ready ? `<button class="h-icon-btn" type="button" data-act="view-settings" aria-label="${settings}" title="${settings}">${historyIcon('settings')}</button>` : '';
+                return `<div class="h-head"><span class="h-head-title" id="historyTitle">${getText('historyTitle')}</span>${usage}<span class="h-spacer"></span>${gear}${done}</div>`;
+            }
+
+            function historyRowHTML(entry, now) {
+                const id = escapeHtml(entry.id);
+                const big = entry.size >= HISTORY_BIG_BYTES;
+                const parts = historyTimeParts(entry.lastUsedAt, now, getLang());
+                const time = parts.day === 'earlier' ? parts.date : parts.time;
+                const sheet = historyState.mode === 'sheet';
+                const bigTitle = big ? ` title="${escapeHtml(getText('historyBigWarn'))}"` : '';
+                const size = `<span class="h-size${big ? ' is-big' : ''}"${bigTitle}>${formatHistorySize(entry.size)}</span>`;
+                const current = isCurrentHistoryEntry(entry) ? `<span class="h-cur">${getText('historyCurrent')}</span>` : '';
+                const meta = `<span class="h-meta"><span>${escapeHtml(historyKindText(entry))}</span><i>·</i>${size}${sheet ? `<i>·</i><span>${time}</span>` : ''}${current}</span>`;
+                let right = sheet ? '' : `<span class="h-time">${time}</span>`;
+                if (canHoverHistory() && !sheet) {
+                    const copy = getText('historyCopy');
+                    const remove = getText('historyDelete');
+                    right += `<span class="h-acts">`
+                        + `<button class="h-icon-btn sm" type="button" data-act="copy" data-id="${id}" aria-label="${copy}" title="${copy}">${historyIcon('copy')}</button>`
+                        + `<button class="h-icon-btn sm is-danger" type="button" data-act="delete" data-id="${id}" aria-label="${remove}" title="${remove}">${historyIcon('trash')}</button></span>`;
+                } else {
+                    // 不能悬停的设备（iPhone、用手指操作的 iPad），和底部面板（窄到 640px 以下的窗口，用鼠标也没有悬停预览）：⋯ 打开预览卡
+                    right += `<button class="h-icon-btn" type="button" data-act="more" data-id="${id}" aria-label="${getText('historyMore')}" aria-haspopup="dialog" aria-expanded="${historyState.sheetPeekId === entry.id}">${historyIcon('more')}</button>`;
+                }
+                return `<div class="h-row" data-id="${id}">`
+                    + `<button class="h-row-main" type="button" data-act="load" data-id="${id}">`
+                    + `<span class="h-type" aria-hidden="true">${historyKindMark(entry)}</span>`
+                    + `<span class="h-main"><span class="h-snippet">${highlightJSONText(String(entry.preview), true)}</span>${meta}</span></button>`
+                    + `<span class="h-right">${right}</span></div>`;
+            }
+
+            function historyListHTML() {
+                const now = Date.now();
+                let html = '';
+                let lastDay = '';
+                historyState.entries.forEach(entry => {
+                    const day = historyDayKey(entry.lastUsedAt, now);
+                    if (day !== lastDay) {
+                        html += `<div class="h-group">${getText(HISTORY_DAY_TEXT[day])}</div>`;
+                        lastDay = day;
+                    }
+                    html += historyRowHTML(entry, now);
+                });
+                return `<div class="h-list">${html}</div>`;
+            }
+
+            function historyEmptyHTML(icon, title, hint, actions) {
+                return `<div class="h-empty"><div class="output-empty-icon">${historyIcon(icon)}</div>`
+                    + `<div class="output-empty-title">${title}</div><p class="output-empty-hint">${hint}</p>`
+                    + (actions ? `<div class="h-empty-acts">${actions}</div>` : '') + '</div>';
+            }
+
+            function historyBodyHTML() {
+                if (historyState.unavailable) {
+                    return historyEmptyHTML('history-off', getText('historyUnavailableTitle'), getText('historyUnavailableHint'), '');
+                }
+                if (!historyState.loaded) {
+                    return '<div class="h-empty"></div>';
+                }
+                if (historyState.view === 'settings') {
+                    return historySettingsHTML();
+                }
+                const off = !historyPrefs.enabled;
+                if (!historyState.entries.length) {
+                    const importButton = `<button class="btn" type="button" data-act="import">${historyIcon('upload')}<span>${getText('historyImportBackup')}</span></button>`;
+                    return off
+                        ? historyEmptyHTML('history-off', getText('historyEmptyOffTitle'), getText('historyEmptyOffHint'),
+                            `<button class="btn btn-primary" type="button" data-act="toggle-auto">${getText('historyEnableAuto')}</button>${importButton}`)
+                        : historyEmptyHTML('history', getText('historyEmptyTitle'), getText('historyEmptyHint'), importButton);
+                }
+                const banner = off
+                    ? `<div class="h-banner">${historyIcon('history-off')}<span>${getText('historyOffBanner')}</span><button class="h-link" type="button" data-act="toggle-auto">${getText('historyTurnOn')}</button></div>`
+                    : '';
+                return banner + historyListHTML();
+            }
+
+            function historyConfirmHTML(title, desc, okAct, okText) {
+                return `<div class="h-confirm" role="alertdialog" aria-label="${escapeHtml(title)}"><div class="h-confirm-title">${title}</div><div class="h-confirm-desc">${desc}</div>`
+                    + `<div class="h-confirm-acts"><button class="btn" type="button" data-act="cancel-confirm">${getText('historyCancel')}</button>`
+                    + `<button class="btn btn-danger" type="button" data-act="${okAct}">${historyIcon('trash')}<span>${okText}</span></button></div></div>`;
+            }
+
+            function historySettingsHTML() {
+                const count = historyState.entries.length;
+                const confirm = historyState.confirm;
+                const limits = HISTORY_LIMITS.map(limit => `<button class="indent-opt" type="button" data-act="set-limit" data-limit="${limit}" aria-pressed="${historyPrefs.limit === limit}">${historyCountText('historyLimitOpt', limit)}</button>`).join('');
+                const limitConfirm = confirm && confirm.kind === 'limit'
+                    ? `<div class="h-set-block">${historyConfirmHTML(
+                        fillTemplate(getText('historyLimitConfirmTitle'), { limit: confirm.limit }),
+                        historyCountText('historyLimitConfirmDesc', confirm.drop),
+                        'confirm-limit',
+                        historyCountText('historyLimitConfirmOk', confirm.drop))}</div>`
+                    : '';
+                const danger = confirm && confirm.kind === 'clear'
+                    ? historyConfirmHTML(historyCountText('historyConfirmTitle', count), getText('historyConfirmDesc'), 'do-clear', getText('historyConfirmClear'))
+                    : `<button class="btn btn-danger-hover" type="button" data-act="ask-clear"${count ? '' : ' disabled'}>${historyIcon('trash')}<span>${getText('historyClearAll')}</span></button>`
+                        + `<div class="h-set-desc">${getText('historySetDangerDesc')}</div>`;
+                const exported = historyExportedText('long');
+                const row = (label, desc, control) => `<div class="h-set-row"><div class="h-set-text"><div class="h-set-label">${label}</div>${desc ? `<div class="h-set-desc">${desc}</div>` : ''}</div>${control}</div>`;
+                return '<div class="h-set">'
+                    + row(getText('historySetAuto'), getText('historySetAutoDesc'),
+                        `<button class="h-switch" type="button" role="switch" aria-checked="${historyPrefs.enabled}" aria-label="${getText('historySetAuto')}" data-act="toggle-auto"></button>`)
+                    + row(getText('historySetLimit'), getText('historySetLimitDesc'), `<div class="indent-selector" role="group" aria-label="${getText('historySetLimit')}">${limits}</div>`)
+                    + limitConfirm
+                    + row(getText('historySetMax'), getText('historySetMaxDesc'), '<span class="h-set-value">1 MB</span>')
+                    + row(getText('historySetUsage'), '', `<span class="h-set-value">${historyUsageText()}</span>`)
+                    + `<div class="h-set-block"><div class="h-set-label">${getText('historySetBackup')}</div><div class="h-set-desc">${getText('historySetBackupDesc')}</div>`
+                    + `<div class="h-set-acts"><button class="btn" type="button" data-act="export"${count ? '' : ' disabled'}>${historyIcon('download')}<span>${getText('historyExport')}</span></button>`
+                    + `<button class="btn" type="button" data-act="import">${historyIcon('upload')}<span>${getText('historyImport')}</span></button></div>`
+                    + `<div class="h-set-note">${exported ? fillTemplate(getText('historyLastExport'), { when: exported }) : getText('historyNeverExported')}</div></div>`
+                    + `<div class="h-set-block">${danger}</div></div>`;
+            }
+
+            // 空列表的说明里已写明只存在本机，设置页的备份一项已有上次导出时间，这两处不显示底栏
+            function historyFootHTML() {
+                if (historyState.view === 'settings' || historyState.unavailable || !historyState.entries.length) {
+                    return '';
+                }
+                const exported = historyExportedText('short');
+                return `<div class="h-foot">${historyIcon('lock')}<span>${getText('historyFootLocal')}</span><i>·</i>`
+                    + `<span>${exported ? fillTemplate(getText('historyFootExported'), { when: exported }) : getText('historyNeverExported')}</span></div>`;
+            }
+
+            // 重画整块：保留滚动位置，焦点原来在哪个按钮上就回到重画后的同一个按钮（找不到时交给 fallbackFocus）
+            function renderHistory(fallbackFocus) {
+                if (!historyState.open) {
+                    return;
+                }
+                const container = historyContainer();
+                const scroller = container.querySelector('.h-list, .h-set');
+                const scroll = scroller ? { kind: scroller.className, top: scroller.scrollTop } : null;
+                const active = container.contains(document.activeElement) ? document.activeElement : null;
+                const focusKey = active && active.dataset && active.dataset.act
+                    ? `[data-act="${active.dataset.act}"]${active.dataset.id ? `[data-id="${CSS.escape(active.dataset.id)}"]` : ''}${active.dataset.limit ? `[data-limit="${active.dataset.limit}"]` : ''}`
+                    : null;
+
+                container.innerHTML = (historyState.mode === 'sheet' ? '<div class="h-grabber"></div>' : '') + historyHeadHTML() + historyBodyHTML() + historyFootHTML();
+
+                const nextScroller = container.querySelector('.h-list, .h-set');
+                if (scroll && nextScroller && nextScroller.className === scroll.kind) {
+                    nextScroller.scrollTop = scroll.top;
+                }
+                if (active) {
+                    const target = (focusKey && container.querySelector(focusKey)) || (fallbackFocus && container.querySelector(fallbackFocus));
+                    (target || container).focus({ preventScroll: true });
+                }
+                if (historyState.peekId) {
+                    showHistoryPeek(historyState.peekId);
+                }
+                if (historyState.sheetPeekId) {
+                    renderHistorySheetPeek();
+                }
+            }
+
+            // 读失败重试一次：连接断了（如 iOS 切到后台后）时，第一次失败已丢掉缓存的连接，重试会重新打开；
+            // 打开就失败的（无痕模式等）重试照样失败，这时才显示存不了
+            function refreshHistoryEntries() {
+                return readHistoryEntries().catch(() => readHistoryEntries()).then(list => {
+                    historyState.entries = list;
+                    historyState.loaded = true;
+                    // 读到了就说明能用：之前某一次读失败记下的 unavailable 在这里清掉，不用整页刷新
+                    historyState.unavailable = false;
+                    renderHistory();
+                    if (list.length) {
+                        requestHistoryPersistence();
+                    }
+                }, () => {
+                    historyState.unavailable = true;
+                    historyState.loaded = true;
+                    renderHistory();
+                });
+            }
+
+            function refreshHistoryIfOpen() {
+                if (historyState.open) {
+                    refreshHistoryEntries();
+                }
+            }
+
+            // 申请持久存储：批不批由浏览器决定，所以导出仍然要有
+            let historyPersistAsked = false;
+
+            function requestHistoryPersistence() {
+                if (historyPersistAsked || !navigator.storage || !navigator.storage.persist) {
+                    return;
+                }
+                historyPersistAsked = true;
+                navigator.storage.persisted().then(done => done || navigator.storage.persist()).catch(() => {});
+            }
+
+            function syncHistoryTrigger() {
+                const label = getText('historyTitle');
+                historyControl.dataset.auto = historyPrefs.enabled ? 'on' : 'off';
+                historyTrigger.setAttribute('aria-label', label);
+                historyTrigger.title = label;
+            }
+
+            // 浮层按可视视口定位（与提示一样）：iOS 放大页面或弹出键盘后，布局视口的底部可能已经不在屏幕上
+            function placeHistoryLayers() {
+                const viewport = window.visualViewport;
+                if (!viewport) {
+                    return;
+                }
+                [historySheetLayer, historyPeekLayer].forEach(layer => {
+                    layer.style.setProperty('--hv-left', `${viewport.offsetLeft}px`);
+                    layer.style.setProperty('--hv-top', `${viewport.offsetTop}px`);
+                    layer.style.setProperty('--hv-width', `${viewport.width}px`);
+                    layer.style.setProperty('--hv-height', `${viewport.height}px`);
+                });
+            }
+
+            function openHistory() {
+                closeMenus();
+                historyState.open = true;
+                historyState.mode = historySheetQuery.matches ? 'sheet' : 'pop';
+                historyState.view = 'list';
+                historyState.confirm = null;
+                historyState.hoverId = null;
+                historyState.peekId = null;
+                historyState.sheetPeekId = null;
+                updateHistoryCurrent();
+                historyTrigger.setAttribute('aria-expanded', 'true');
+                if (historyState.mode === 'sheet') {
+                    // 先收起键盘再升起面板
+                    if (document.activeElement && document.activeElement.id === 'input') {
+                        document.activeElement.blur();
+                    }
+                    placeHistoryLayers();
+                    historySheetLayer.hidden = false;
+                } else {
+                    historyPop.hidden = false;
+                }
+                renderHistory();
+                refreshHistoryEntries();
+            }
+
+            // 收起时焦点在面板里的，还给顶栏按钮；还焦点时不滚动，理由同主题菜单
+            function closeHistory(options) {
+                if (!historyState.open) {
+                    return;
+                }
+                const restoreFocus = (!options || options.restoreFocus !== false)
+                    && (historyPop.contains(document.activeElement) || historySheetLayer.contains(document.activeElement) || historyPeekLayer.contains(document.activeElement));
+                historyState.open = false;
+                historyState.confirm = null;
+                clearTimeout(historyState.peekTimer);
+                showHistoryPeek(null);
+                historyState.hoverId = null;
+                closeHistorySheetPeek({ restoreFocus: false });
+                historyPop.hidden = true;
+                historySheetLayer.hidden = true;
+                historyPop.innerHTML = '';
+                historySheet.innerHTML = '';
+                historyTrigger.setAttribute('aria-expanded', 'false');
+                if (restoreFocus) {
+                    historyTrigger.focus({ preventScroll: true });
+                }
+            }
+
+            // 桌面的悬停预览卡：只换卡和行的悬停样式，不重画整块，免得丢掉键盘焦点和列表的滚动位置
+            function historyPeekEnabled() {
+                return historyState.open && historyState.mode === 'pop' && historyState.view === 'list' && canHoverHistory();
+            }
+
+            function historyPeekHeadHTML(entry, extra) {
+                const big = entry.size >= HISTORY_BIG_BYTES;
+                return `<div class="h-peek-head"><span class="h-type" aria-hidden="true">${historyKindMark(entry)}</span>`
+                    + `<span class="h-peek-titles"><span class="h-peek-title">${escapeHtml(historyWhenLabel(entry.lastUsedAt))}</span>`
+                    + `<span class="h-peek-meta"><span>${escapeHtml(historyKindText(entry))}</span><i>·</i><span class="h-size${big ? ' is-big' : ''}">${formatHistorySize(entry.size)}</span></span></span>${extra}</div>`;
+            }
+
+            // 前 20 行带行号和高亮；不折行，长行在右边淡出
+            function historyPeekCodeHTML(entry) {
+                const head = Array.isArray(entry.head) ? entry.head : [];
+                const digits = Math.max(2, String(head.length).length);
+                const body = head.map((line, i) => `<span class="ln" data-n="${i + 1}"></span>${highlightJSONText(String(line), false)}`).join('\n');
+                return `<div class="h-peek-code"><pre class="CodeContainer has-ln" style="--ln-digits:${digits}">${body}</pre></div>`;
+            }
+
+            function historyPeekLinesText(entry) {
+                const shown = Array.isArray(entry.head) ? entry.head.length : 0;
+                return entry.lines > shown
+                    ? historyCountText('historyPeekHead', entry.lines, { head: shown })
+                    : historyCountText('historyPeekAll', entry.lines);
+            }
+
+            function showHistoryPeek(id) {
+                const entry = id ? historyState.entries.find(item => item.id === id) : null;
+                const usable = entry && historyPeekEnabled();
+                historyState.peekId = usable ? id : null;
+                historyPop.querySelectorAll('.h-row.is-hover').forEach(row => row.classList.remove('is-hover'));
+                if (!usable) {
+                    historyPeek.hidden = true;
+                    historyPeek.innerHTML = '';
+                    return;
+                }
+                const row = historyPop.querySelector(`.h-row[data-id="${CSS.escape(id)}"]`);
+                if (row) {
+                    row.classList.add('is-hover');
+                }
+                const tail = entry.size >= HISTORY_BIG_BYTES
+                    ? `<span class="is-warn">${getText('historyBigWarn')}</span>`
+                    : `<span>${getText('historyPeekClick')}</span>`;
+                historyPeek.innerHTML = historyPeekHeadHTML(entry, '') + historyPeekCodeHTML(entry)
+                    + `<div class="h-peek-foot"><span>${historyPeekLinesText(entry)}</span>${tail}</div>`;
+                placeHistoryPeek();
+            }
+
+            // 弹层左边放不下 440px 就缩窄，最窄 300px，再窄就不显示
+            function placeHistoryPeek() {
+                if (!historyState.peekId) {
+                    return;
+                }
+                const room = Math.floor(historyPop.getBoundingClientRect().left) - HISTORY_PEEK_GAP - HISTORY_PEEK_EDGE;
+                historyPeek.hidden = room < HISTORY_PEEK_MIN;
+                historyPeek.style.setProperty('--peek-w', `${Math.min(HISTORY_PEEK_MAX, Math.max(HISTORY_PEEK_MIN, room))}px`);
+            }
+
+            // 不能悬停的设备：⋯ 从底部弹出同样内容的卡，下面是载入、复制、删除
+            function renderHistorySheetPeek() {
+                const entry = historyState.entries.find(item => item.id === historyState.sheetPeekId);
+                if (!entry) {
+                    closeHistorySheetPeek();
+                    return;
+                }
+                const id = escapeHtml(entry.id);
+                const close = getText('historyClose');
+                const warn = entry.size >= HISTORY_BIG_BYTES ? `<span class="is-warn">${getText('historyBigWarn')}</span>` : '';
+                historyPeekSheet.setAttribute('aria-label', getText('historyPreview'));
+                historyPeekSheet.innerHTML = '<div class="h-grabber"></div>'
+                    + historyPeekHeadHTML(entry, `<button class="h-icon-btn" type="button" data-act="peek-close" aria-label="${close}" title="${close}">${historyIcon('x')}</button>`)
+                    + `<div class="h-peek-body">${historyPeekCodeHTML(entry)}<div class="h-peek-note"><span>${historyPeekLinesText(entry)}</span>${warn}</div></div>`
+                    + '<div class="h-peek-acts">'
+                    + `<button class="btn btn-primary" type="button" data-act="load" data-id="${id}">${historyIcon('load')}<span>${getText('historyLoad')}</span></button>`
+                    + `<button class="btn" type="button" data-act="copy" data-id="${id}">${historyIcon('copy')}<span>${getText('historyCopy')}</span></button>`
+                    + `<button class="btn btn-danger-hover h-danger" type="button" data-act="delete" data-id="${id}">${historyIcon('trash')}<span>${getText('historyDelete')}</span></button></div>`;
+            }
+
+            function syncHistoryMoreButtons() {
+                historyContainer().querySelectorAll('[data-act="more"]').forEach(button => {
+                    button.setAttribute('aria-expanded', String(button.dataset.id === historyState.sheetPeekId));
+                });
+            }
+
+            function openHistorySheetPeek(id) {
+                historyState.sheetPeekId = id;
+                renderHistorySheetPeek();
+                if (!historyState.sheetPeekId) {
+                    return;
+                }
+                placeHistoryLayers();
+                historyPeekLayer.hidden = false;
+                syncHistoryMoreButtons();
+                const close = historyPeekSheet.querySelector('[data-act="peek-close"]');
+                if (close) {
+                    close.focus({ preventScroll: true });
+                }
+            }
+
+            function closeHistorySheetPeek(options) {
+                const id = historyState.sheetPeekId;
+                if (!id) {
+                    return;
+                }
+                const restoreFocus = (!options || options.restoreFocus !== false) && historyPeekLayer.contains(document.activeElement);
+                historyState.sheetPeekId = null;
+                historyPeekLayer.hidden = true;
+                historyPeekSheet.innerHTML = '';
+                syncHistoryMoreButtons();
+                if (restoreFocus) {
+                    const more = historyContainer().querySelector(`[data-act="more"][data-id="${CSS.escape(id)}"]`);
+                    (more || historyContainer()).focus({ preventScroll: true });
+                }
+            }
+
+            // ---- 载入、复制、删除 ----
+
+            // 载入前的输入和结果：撤销时原样放回，报错标记按当前语言重画
+            function snapshotEditor() {
+                return {
+                    input: document.getElementById('input').value,
+                    outputHTML: document.getElementById('output').innerHTML,
+                    json: currentJSON,
+                    error: activeJSONError
+                };
+            }
+
+            function restoreEditor(snapshot) {
+                document.getElementById('input').value = snapshot.input;
+                refreshInputEditor();
+                document.getElementById('output').innerHTML = snapshot.outputHTML;
+                currentJSON = snapshot.json;
+                if (snapshot.error) {
+                    activeJSONError = snapshot.error;
+                    markInputError(snapshot.error.info);
+                    if (snapshot.error.showPanel) {
+                        renderJSONErrorPanel();
+                    }
+                }
+                updateInputInfo();
+                updateOutputInfo();
+                updateToggleButton();
+            }
+
+            function loadHistoryEntry(id) {
+                const entry = historyState.entries.find(item => item.id === id);
+                if (!entry) {
+                    return;
+                }
+                const label = historyWhenLabel(entry.lastUsedAt);
+                const previousTime = entry.lastUsedAt;
+                closeHistory();
+                readHistoryContent(id).then(content => {
+                    if (typeof content !== 'string') {
+                        showToast(getText('historyReadFailed'), 'error');
+                        return;
+                    }
+                    const apply = () => {
+                        const snapshot = snapshotEditor();
+                        const input = document.getElementById('input');
+                        input.value = content;
+                        refreshInputEditor();
+                        updateInputInfo();
+                        formatJSON({ record: false });
+                        const now = Date.now();
+                        queueHistory(() => setHistoryLastUsed(id, now)).catch(() => {});
+                        showToast(fillTemplate(getText('historyLoaded'), { when: label }), 'success', HISTORY_UNDO_MS, {
+                            label: getText('historyUndo'),
+                            run: () => {
+                                restoreEditor(snapshot);
+                                // 点提示不收起历史，这时历史可能又开着：时间改回后，「当前」标记和排序也回到载入前
+                                queueHistory(() => setHistoryLastUsed(id, previousTime, now)).catch(() => {}).then(() => {
+                                    if (historyState.open) {
+                                        updateHistoryCurrent();
+                                    }
+                                    refreshHistoryIfOpen();
+                                });
+                                showToast(getText('historyUndone'), 'success');
+                            }
+                        });
+                    };
+                    // 大记录格式化要几秒：先让弹层收起的这一帧画出来，再开始
+                    if (entry.size >= HISTORY_BIG_BYTES) {
+                        requestAnimationFrame(() => setTimeout(apply, 0));
+                    } else {
+                        apply();
+                    }
+                }, error => {
+                    console.warn('历史记录读取失败', error);
+                    showToast(getText('historyReadFailed'), 'error');
+                });
+            }
+
+            // 原文要从 IndexedDB 异步读出。Safari 只认点击当时发起的写入，所以把还没读完的内容交给 ClipboardItem；
+            // 不支持时等读完再写（Chrome、Firefox 在点击后几秒内都允许）
+            function writeClipboardLater(textPromise) {
+                const writeText = () => textPromise.then(text => navigator.clipboard.writeText(text));
+                if (window.ClipboardItem && navigator.clipboard && navigator.clipboard.write) {
+                    try {
+                        const blob = textPromise.then(text => new Blob([text], { type: 'text/plain' }));
+                        return navigator.clipboard.write([new ClipboardItem({ 'text/plain': blob })]).catch(writeText);
+                    } catch (_) {
+                        // 这个浏览器的 ClipboardItem 不收 promise
+                    }
+                }
+                return navigator.clipboard ? writeText() : Promise.reject(new Error('clipboard'));
+            }
+
+            function copyHistoryEntry(id) {
+                const text = readHistoryContent(id).then(content => {
+                    if (typeof content !== 'string') {
+                        throw new Error('history-missing');
+                    }
+                    return content;
+                });
+                writeClipboardLater(text).then(() => {
+                    showToast(getText('toastCopySuccess'), 'success');
+                }, () => {
+                    showToast(getText('historyCopyFailed'), 'error');
+                });
+            }
+
+            function deleteHistoryEntry(id) {
+                if (historyState.sheetPeekId === id) {
+                    closeHistorySheetPeek();
+                }
+                queueHistory(() => removeHistoryRecord(id)).then(removed => {
+                    if (!removed) {
+                        refreshHistoryIfOpen();
+                        return;
+                    }
+                    // 焦点原在删掉的那行上时，落到原位置的下一行（删的是最后一行就落到上一行）。
+                    // 重画会保留滚动位置，落到第一行时它多半在看不见的地方，紧接着按回车就载入了那一条
+                    const index = historyState.entries.findIndex(item => item.id === id);
+                    historyState.entries = historyState.entries.filter(item => item.id !== id);
+                    const neighbor = historyState.entries[Math.min(index, historyState.entries.length - 1)];
+                    if (historyState.peekId === id) {
+                        showHistoryPeek(null);
+                    }
+                    renderHistory(neighbor ? `.h-row-main[data-id="${CSS.escape(neighbor.id)}"]` : '.h-row-main');
+                    showToast(getText('historyDeleted'), 'success', HISTORY_UNDO_MS, {
+                        label: getText('historyUndo'),
+                        run: () => {
+                            queueHistory(() => putBackHistoryRecord(removed)).then(() => {
+                                refreshHistoryIfOpen();
+                                showToast(getText('historyUndone'), 'success');
+                            }, reportHistoryError);
+                        }
+                    });
+                }, reportHistoryError);
+            }
+
+            // ---- 设置 ----
+
+            function toggleHistoryAuto() {
+                historyPrefs.enabled = !historyPrefs.enabled;
+                writeHistoryPref('enabled', historyPrefs.enabled ? 'on' : 'off');
+                syncHistoryTrigger();
+                renderHistory();
+                showToast(getText(historyPrefs.enabled ? 'historyAutoOn' : 'historyAutoOff'), historyPrefs.enabled ? 'success' : undefined);
+            }
+
+            // 调小上限会删掉记录时先在原地确认
+            function chooseHistoryLimit(limit) {
+                if (!HISTORY_LIMITS.includes(limit) || limit === historyPrefs.limit) {
+                    historyState.confirm = null;
+                    renderHistory();
+                    return;
+                }
+                const drop = historyState.entries.length - limit;
+                if (drop > 0) {
+                    historyState.confirm = { kind: 'limit', limit, drop };
+                    renderHistory('[data-act="cancel-confirm"]');
+                    return;
+                }
+                applyHistoryLimit(limit, 0);
+            }
+
+            // 先按库里的实际条数删，删成了再存上限。allowed 是用户确认过可以删的条数（不用确认时是 0）：
+            // 实际要删的更多（别的标签页刚加了记录，这一页的列表是旧的）就一条不删，按实际条数重新确认
+            function applyHistoryLimit(limit, allowed) {
+                queueHistory(() => trimHistoryStore(limit, allowed)).then(result => {
+                    if (result.ask) {
+                        historyState.confirm = { kind: 'limit', limit, drop: result.ask };
+                        renderHistory('[data-act="cancel-confirm"]');
+                        refreshHistoryIfOpen();
+                        return;
+                    }
+                    historyPrefs.limit = limit;
+                    writeHistoryPref('limit', limit);
+                    historyState.confirm = null;
+                    renderHistory(`[data-act="set-limit"][data-limit="${limit}"]`);
+                    refreshHistoryIfOpen();
+                }, reportHistoryError);
+            }
+
+            function clearHistory() {
+                const count = historyState.entries.length;
+                historyState.confirm = null;
+                queueHistory(clearHistoryStore).then(() => {
+                    historyState.entries = [];
+                    historyState.view = 'list';
+                    renderHistory('[data-act="import"]');
+                    showToast(historyCountText('historyCleared', count), 'success');
+                }, reportHistoryError);
+            }
+
+            // ---- 导出、导入 ----
+
+            // 下载链接放进 #history-control（和导入用的文件框一样）：link.click() 的点击会传到 document，
+            // 放在 body 上会被当成点在历史以外，弹层跟着收起
+            function downloadHistoryFile(fileName, text) {
+                const url = URL.createObjectURL(new Blob([text], { type: 'application/json' }));
+                const link = document.createElement('a');
+                link.href = url;
+                link.download = fileName;
+                link.hidden = true;
+                historyControl.appendChild(link);
+                link.click();
+                link.remove();
+                setTimeout(() => URL.revokeObjectURL(url), 60000);
+            }
+
+            function exportHistory() {
+                queueHistory(readHistoryExportRecords).then(records => {
+                    const now = Date.now();
+                    const fileName = historyExportFileName(now);
+                    downloadHistoryFile(fileName, JSON.stringify(buildHistoryExport(records, now), null, 2));
+                    historyPrefs.exportedAt = now;
+                    writeHistoryPref('exported-at', new Date(now).toISOString());
+                    renderHistory();
+                    showToast(fillTemplate(getText('historyExported'), { file: fileName }), 'success');
+                }, reportHistoryError);
+            }
+
+            // 只认本页导出的格式；按内容去重合并，摘要和前 20 行按记录时的规则重新算，不受自动记录开关影响
+            function importHistoryFile(file) {
+                const read = file.size > HISTORY_IMPORT_MAX_BYTES ? Promise.reject(new Error('history-format')) : file.text();
+                read.then(text => {
+                    const parsed = parseHistoryImport(text, Date.now());
+                    let invalid = parsed.invalid;
+                    const items = [];
+                    parsed.records.forEach(record => {
+                        let value;
+                        try {
+                            value = parseJSONInput(record.content);
+                        } catch (_) {
+                            invalid++;
+                            return;
+                        }
+                        const prepared = prepareHistoryRecord(record.content, value);
+                        if (prepared.status !== 'ok') {
+                            invalid++;
+                            return;
+                        }
+                        items.push(Object.assign({ content: record.content, createdAt: record.createdAt, lastUsedAt: record.lastUsedAt }, prepared));
+                    });
+                    return queueHistory(() => mergeHistoryRecords(items, 'import')).then(result => {
+                        const args = { a: formatHistoryNumber(result.added), b: formatHistoryNumber(result.duplicates), c: formatHistoryNumber(invalid) };
+                        const key = invalid ? 'historyImportedInvalid' : 'historyImported';
+                        let message = historyCountText(key, result.duplicates, args);
+                        // 合并后超过条数上限时留最新的：备份里更早的记录当场又被删掉，单独说一句，免得只看到「导入 0 条」
+                        if (result.trimmed) {
+                            message += fillTemplate(getText('historyImportedTrimmed'), { d: formatHistoryNumber(result.trimmed), limit: formatHistoryNumber(result.limit) });
+                        }
+                        showToast(message, 'success', 4000);
+                        refreshHistoryIfOpen();
+                    });
+                }).catch(error => {
+                    if (error && error.message === 'history-format') {
+                        showToast(getText('historyImportBadFile'), 'error');
+                    } else {
+                        reportHistoryError(error);
+                    }
+                });
+            }
+
+            // ---- 事件 ----
+
+            function onHistoryClick(event) {
+                const target = event.target.closest('[data-act]');
+                if (!target) {
+                    // 点在一行的空白处（时间那一栏）也算载入
+                    const row = event.target.closest('.h-row');
+                    if (row && !event.target.closest('button')) {
+                        loadHistoryEntry(row.dataset.id);
+                    }
+                    return;
+                }
+                if (target.disabled) {
+                    return;
+                }
+                const id = target.dataset.id;
+                const fromPeekSheet = historyPeekLayer.contains(target);
+                switch (target.dataset.act) {
+                    case 'close':
+                        closeHistory();
+                        break;
+                    case 'view-settings':
+                        historyState.view = 'settings';
+                        historyState.confirm = null;
+                        showHistoryPeek(null);
+                        renderHistory('[data-act="view-list"]');
+                        break;
+                    case 'view-list':
+                        historyState.view = 'list';
+                        historyState.confirm = null;
+                        renderHistory('[data-act="view-settings"]');
+                        break;
+                    case 'load':
+                        loadHistoryEntry(id);
+                        break;
+                    case 'copy':
+                        // iPhone 的卡复制完就收起；桌面上鼠标还停在那条，卡留着
+                        if (fromPeekSheet) {
+                            closeHistorySheetPeek();
+                        }
+                        copyHistoryEntry(id);
+                        break;
+                    case 'delete':
+                        deleteHistoryEntry(id);
+                        break;
+                    case 'more':
+                        openHistorySheetPeek(id);
+                        break;
+                    case 'peek-close':
+                        closeHistorySheetPeek();
+                        break;
+                    case 'toggle-auto':
+                        toggleHistoryAuto();
+                        break;
+                    case 'set-limit':
+                        chooseHistoryLimit(Number(target.dataset.limit));
+                        break;
+                    case 'confirm-limit':
+                        if (historyState.confirm && historyState.confirm.kind === 'limit') {
+                            applyHistoryLimit(historyState.confirm.limit, historyState.confirm.drop);
+                        }
+                        break;
+                    case 'ask-clear':
+                        historyState.confirm = { kind: 'clear' };
+                        renderHistory('[data-act="cancel-confirm"]');
+                        break;
+                    case 'cancel-confirm':
+                        historyState.confirm = null;
+                        renderHistory(historyState.view === 'settings' ? '[data-act="ask-clear"]' : null);
+                        break;
+                    case 'do-clear':
+                        clearHistory();
+                        break;
+                    case 'export':
+                        exportHistory();
+                        break;
+                    case 'import':
+                        historyFileInput.click();
+                        break;
+                }
+            }
+
+            // ↑↓ 在列表的行间移动（桌面上同时显示预览卡），回车、空格由按钮本身处理
+            function onHistoryKeydown(event) {
+                if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') {
+                    return;
+                }
+                const main = event.target.closest('.h-row-main');
+                if (!main) {
+                    return;
+                }
+                event.preventDefault();
+                const rows = Array.from(historyContainer().querySelectorAll('.h-row-main'));
+                const next = rows[rows.indexOf(main) + (event.key === 'ArrowDown' ? 1 : -1)];
+                if (next) {
+                    next.focus();
+                    next.scrollIntoView({ block: 'nearest' });
+                    if (historyPeekEnabled()) {
+                        showHistoryPeek(next.dataset.id);
+                    }
+                }
+            }
+
+            // Escape：iPhone 的预览卡先收起，再按一次才关历史；没处理时返回 false，交给主题、语言菜单
+            function handleHistoryEscape() {
+                if (historyState.sheetPeekId) {
+                    closeHistorySheetPeek();
+                    return true;
+                }
+                if (historyState.open) {
+                    closeHistory();
+                    return true;
+                }
+                return false;
+            }
+
+            // 点在历史以外的地方就收起弹层（底部面板有遮罩，点遮罩收起）。点提示里的「撤销」不收起
+            function closeHistoryIfOutside(event) {
+                if (!historyState.open || historyState.mode !== 'pop') {
+                    return;
+                }
+                const target = event.target;
+                if (target.closest && (target.closest('#history-control') || target.closest('#history-peek-layer') || target.closest('.toast'))) {
+                    return;
+                }
+                closeHistory();
+            }
+
+            historyTrigger.addEventListener('click', () => {
+                if (historyState.open) {
+                    closeHistory();
+                } else {
+                    openHistory();
+                }
+            });
+
+            // 弹层开着时在按钮上按 ↓ 进到第一行
+            historyTrigger.addEventListener('keydown', event => {
+                if (event.key === 'ArrowDown' && historyState.open) {
+                    const first = historyContainer().querySelector('.h-row-main');
+                    if (first) {
+                        event.preventDefault();
+                        first.focus();
+                        if (historyPeekEnabled()) {
+                            showHistoryPeek(first.dataset.id);
+                        }
+                    }
+                }
+            });
+
+            [historyPop, historySheetLayer, historyPeekLayer].forEach(element => {
+                element.addEventListener('click', onHistoryClick);
+                element.addEventListener('keydown', onHistoryKeydown);
+            });
+
+            // 悬停预览：第一次停约 300 毫秒才出现，鼠标划过列表不闪；出来以后换到别的行立刻切换，离开弹层就收起
+            historyPop.addEventListener('mouseover', event => {
+                if (!historyPeekEnabled()) {
+                    return;
+                }
+                const row = event.target.closest('.h-row');
+                if (!row || historyState.hoverId === row.dataset.id) {
+                    return;
+                }
+                const id = row.dataset.id;
+                historyState.hoverId = id;
+                clearTimeout(historyState.peekTimer);
+                if (historyState.peekId) {
+                    showHistoryPeek(id);
+                    return;
+                }
+                historyState.peekTimer = setTimeout(() => {
+                    if (historyPeekEnabled() && historyState.hoverId === id) {
+                        showHistoryPeek(id);
+                    }
+                }, HISTORY_PEEK_DELAY);
+            });
+
+            historyPop.addEventListener('mouseout', event => {
+                if (!historyPeekEnabled()) {
+                    return;
+                }
+                const to = event.relatedTarget;
+                if (to && historyPop.contains(to)) {
+                    // 还在弹层里：移到标题、分组名这些行以外的地方时卡留着；卡还没出来就不再计时
+                    if (!to.closest('.h-row')) {
+                        historyState.hoverId = null;
+                        if (!historyState.peekId) {
+                            clearTimeout(historyState.peekTimer);
+                        }
+                    }
+                    return;
+                }
+                historyState.hoverId = null;
+                clearTimeout(historyState.peekTimer);
+                showHistoryPeek(null);
+            });
+
+            // 键盘移到一行时同样显示预览卡（只认键盘带来的焦点，鼠标点击不算）
+            historyPop.addEventListener('focusin', event => {
+                const main = event.target.closest('.h-row-main');
+                if (main && historyPeekEnabled() && main.matches(':focus-visible')) {
+                    showHistoryPeek(main.dataset.id);
+                }
+            });
+
+            historyPop.addEventListener('focusout', event => {
+                if (!historyPeekEnabled() || (event.relatedTarget && historyPop.contains(event.relatedTarget)) || historyPop.matches(':hover')) {
+                    return;
+                }
+                showHistoryPeek(null);
+            });
+
+            historyFileInput.addEventListener('change', () => {
+                const file = historyFileInput.files && historyFileInput.files[0];
+                // 清掉选择，下次选同一个文件也能触发
+                historyFileInput.value = '';
+                if (file) {
+                    importHistoryFile(file);
+                }
+            });
+
+            document.addEventListener('pointerdown', closeHistoryIfOutside, true);
+            document.addEventListener('click', closeHistoryIfOutside, true);
+
+            // 面板形态变了（窗口变窄变宽、旋转屏幕）就先收起；能不能悬停变了就重画，换成 ⋯ 或悬停的复制、删除
+            historySheetQuery.addEventListener('change', () => closeHistory({ restoreFocus: false }));
+            historyHoverQuery.addEventListener('change', () => {
+                showHistoryPeek(null);
+                closeHistorySheetPeek({ restoreFocus: false });
+                renderHistory();
+            });
+
+            window.addEventListener('resize', placeHistoryPeek);
+
+            if (window.visualViewport) {
+                const followHistoryViewport = () => {
+                    if (!historySheetLayer.hidden || !historyPeekLayer.hidden) {
+                        placeHistoryLayers();
+                    }
+                };
+                window.visualViewport.addEventListener('resize', followHistoryViewport);
+                window.visualViewport.addEventListener('scroll', followHistoryViewport);
+            }
+
+            // 别的标签页改了历史设置时跟着变；那边调小上限会删掉记录，所以开着时重读一次列表
+            window.addEventListener('storage', event => {
+                if (!event.key || !event.key.startsWith(HISTORY_PREF_PREFIX)) {
+                    return;
+                }
+                Object.assign(historyPrefs, loadHistoryPrefs());
+                syncHistoryTrigger();
+                renderHistory();
+                refreshHistoryIfOpen();
+            });
+
+            function refreshHistoryLanguage() {
+                syncHistoryTrigger();
+                renderHistory();
+                showHistoryPeek(historyState.peekId);
+            }
+            // ==== 历史记录界面结束 ====
 
             // 布局配置。宽度按 macOS 系统字体在 Chrome 里实测（2026-12-03），工具栏按组整体换行、组内不换行：
             //   面板最小宽度 = 最宽一组按钮 + 工具栏左右内边距(12*2) + 面板边框(1*2)
@@ -3337,8 +5902,9 @@
             document.addEventListener('pointerdown', closeMenusIfOutside, true);
             document.addEventListener('click', closeMenusIfOutside, true);
 
+            // 历史开着时 Escape 先交给它（iPhone 的预览卡先收起，再按一次才关历史）
             document.addEventListener('keydown', event => {
-                if (event.key === 'Escape') closeMenus();
+                if (event.key === 'Escape' && !handleHistoryEscape()) closeMenus();
             });
 
             // 自动模式跟随系统：系统深浅色变了要同步 theme-color，浏览器语言变了要换文案
@@ -3429,7 +5995,90 @@
                     errExpectedCommaOrClose: '这里应该是逗号 , 或 {close}',
                     errMismatched: '括号不匹配：这里应该是 {close}，用来闭合第 {line} 行第 {col} 列的 {open}',
                     errExtraContent: 'JSON 已经结束，这里多出了内容',
-                    errUnexpectedChar: '这里不应该出现 {ch}'
+                    errUnexpectedChar: '这里不应该出现 {ch}',
+                    historyTitle: '历史记录',
+                    historySettings: '设置',
+                    historyBack: '返回列表',
+                    historyDone: '完成',
+                    historyClose: '关闭',
+                    historyMore: '更多',
+                    historyPreview: '预览',
+                    historyToday: '今天',
+                    historyYesterday: '昨天',
+                    historyEarlier: '更早',
+                    historyWhen: '{day} {time}',
+                    historyDateAgo: '{date}（{ago}）',
+                    historyJustNow: '刚刚',
+                    historyDaysAgo: '{n} 天前',
+                    historyObject: '对象',
+                    historyArray: '数组',
+                    historyString: '字符串',
+                    historyNumber: '数字',
+                    historyBoolean: '布尔值',
+                    historyNull: 'null',
+                    historyKeys: '{n} 个键',
+                    historyItems: '{n} 项',
+                    historyCount: '{n} 条',
+                    historyCurrent: '当前',
+                    historyLoad: '载入',
+                    historyCopy: '复制',
+                    historyDelete: '删除',
+                    historyPeekHead: '前 {head} 行 · 共 {n} 行',
+                    historyPeekAll: '共 {n} 行',
+                    historyPeekClick: '点一下载入',
+                    historyBigWarn: '较大，载入要几秒',
+                    historyOffBanner: '自动记录已关闭，新的 JSON 不会记下来',
+                    historyTurnOn: '开启',
+                    historyEmptyTitle: '还没有记录',
+                    historyEmptyHint: '格式化或压缩成功后，输入的 JSON 会记在这里，只存在这台设备的浏览器里。',
+                    historyEmptyOffTitle: '自动记录已关闭',
+                    historyEmptyOffHint: '开启后，格式化或压缩成功的 JSON 会记在这里。',
+                    historyEnableAuto: '开启自动记录',
+                    historyImportBackup: '导入备份…',
+                    historyUnavailableTitle: '历史记录用不了',
+                    historyUnavailableHint: '这个浏览器不让网页保存数据（例如无痕模式），历史记录用不了，格式化不受影响。',
+                    historyFootLocal: '只存在这台设备的浏览器里',
+                    historyFootExported: '上次导出 {when}',
+                    historyNeverExported: '还没导出过',
+                    historySetAuto: '自动记录',
+                    historySetAutoDesc: '格式化或压缩成功后记下输入的 JSON。关掉后不再新增，已有记录保留。',
+                    historySetLimit: '最多保留',
+                    historySetLimitDesc: '超过后删掉最早的记录。',
+                    historyLimitOpt: '{n} 条',
+                    historySetMax: '单条上限',
+                    historySetMaxDesc: '超过 1 MB 的 JSON 不记，格式化照常。',
+                    historySetUsage: '已用',
+                    historySetBackup: '备份',
+                    historySetBackupDesc: 'Safari 在 7 天没打开这个网站后，可能清掉它存的数据（添加到主屏幕的除外）。要留着的记录请导出备份。导出的文件是明文，请自己保管好。',
+                    historyExport: '导出',
+                    historyImport: '导入…',
+                    historyLastExport: '上次导出：{when}',
+                    historySetDangerDesc: '删掉这台设备上的全部历史记录，不能恢复。',
+                    historyClearAll: '清空全部记录',
+                    historyConfirmTitle: '清空全部 {n} 条记录？',
+                    historyConfirmDesc: '清空后无法恢复，需要的话先导出。',
+                    historyCancel: '取消',
+                    historyConfirmClear: '清空',
+                    historyLimitConfirmTitle: '改成最多保留 {limit} 条？',
+                    historyLimitConfirmDesc: '会删掉最早的 {n} 条记录，不能恢复。',
+                    historyLimitConfirmOk: '删掉 {n} 条',
+                    historyLoaded: '已载入「{when}」的记录',
+                    historyUndo: '撤销',
+                    historyUndone: '已撤销',
+                    historyDeleted: '已删除 1 条记录',
+                    historyCleared: '已清空 {n} 条记录',
+                    historyExported: '已导出 {file}',
+                    historyImported: '导入 {a} 条，跳过 {b} 条重复',
+                    historyImportedInvalid: '导入 {a} 条，跳过 {b} 条重复、{c} 条无效',
+                    historyImportedTrimmed: '；{d} 条超过 {limit} 条的上限，没有保留',
+                    historyImportBadFile: '这个文件不是历史记录导出的格式',
+                    historyAutoOn: '已开启自动记录',
+                    historyAutoOff: '已关闭自动记录，已有记录保留',
+                    historyTooBig: '超过 1 MB，没有记入历史',
+                    historyIntro: '已记入历史，只存在这台设备的浏览器里，可在历史设置里关闭',
+                    historyStoreFailed: '历史记录没能保存',
+                    historyReadFailed: '这条记录读不出来',
+                    historyCopyFailed: '复制失败'
                 },
                 en: {
                     pageTitle: 'JSON Formatter',
@@ -3505,7 +6154,100 @@
                     errExpectedCommaOrClose: 'Expected a comma , or {close} here',
                     errMismatched: 'Mismatched bracket: expected {close} to close the {open} at line {line}, column {col}',
                     errExtraContent: 'Unexpected content after the end of the JSON',
-                    errUnexpectedChar: 'Unexpected {ch} here'
+                    errUnexpectedChar: 'Unexpected {ch} here',
+                    historyTitle: 'History',
+                    historySettings: 'Settings',
+                    historyBack: 'Back',
+                    historyDone: 'Done',
+                    historyClose: 'Close',
+                    historyMore: 'More',
+                    historyPreview: 'Preview',
+                    historyToday: 'Today',
+                    historyYesterday: 'Yesterday',
+                    historyEarlier: 'Earlier',
+                    historyWhen: '{day}, {time}',
+                    historyDateAgo: '{date} ({ago})',
+                    historyJustNow: 'just now',
+                    historyDaysAgo: '{n} days ago',
+                    historyDaysAgoOne: '{n} day ago',
+                    historyObject: 'Object',
+                    historyArray: 'Array',
+                    historyString: 'String',
+                    historyNumber: 'Number',
+                    historyBoolean: 'Boolean',
+                    historyNull: 'Null',
+                    historyKeys: '{n} keys',
+                    historyKeysOne: '{n} key',
+                    historyItems: '{n} items',
+                    historyItemsOne: '{n} item',
+                    historyCount: '{n} entries',
+                    historyCountOne: '{n} entry',
+                    historyCurrent: 'Current',
+                    historyLoad: 'Load',
+                    historyCopy: 'Copy',
+                    historyDelete: 'Delete',
+                    historyPeekHead: 'First {head} of {n} lines',
+                    historyPeekAll: '{n} lines',
+                    historyPeekAllOne: '{n} line',
+                    historyPeekClick: 'Click to load',
+                    historyBigWarn: 'Large: loading takes a few seconds',
+                    historyOffBanner: 'Auto-save is off. New JSON won’t be saved.',
+                    historyTurnOn: 'Turn on',
+                    historyEmptyTitle: 'No history yet',
+                    historyEmptyHint: 'JSON you format or compress is saved here, only in this browser on this device.',
+                    historyEmptyOffTitle: 'Auto-save is off',
+                    historyEmptyOffHint: 'Turn it on to save JSON you format or compress.',
+                    historyEnableAuto: 'Turn on auto-save',
+                    historyImportBackup: 'Import backup…',
+                    historyUnavailableTitle: 'History isn’t available',
+                    historyUnavailableHint: 'This browser doesn’t let pages save data (for example, in a private window). Formatting still works.',
+                    historyFootLocal: 'Only in this browser',
+                    historyFootExported: 'Last export {when}',
+                    historyNeverExported: 'Never exported',
+                    historySetAuto: 'Auto-save',
+                    historySetAutoDesc: 'Save the input after a successful format or compress. Turning it off keeps existing entries.',
+                    historySetLimit: 'Keep up to',
+                    historySetLimitDesc: 'The oldest entries are removed beyond this.',
+                    historyLimitOpt: '{n}',
+                    historySetMax: 'Size limit',
+                    historySetMaxDesc: 'JSON over 1 MB isn’t saved; formatting still works.',
+                    historySetUsage: 'Storage used',
+                    historySetBackup: 'Backup',
+                    historySetBackupDesc: 'Safari may clear this site’s data if you don’t open it for 7 days (Home Screen web apps excepted). Export a backup of entries you want to keep. The exported file is plain text, so keep it somewhere safe.',
+                    historyExport: 'Export',
+                    historyImport: 'Import…',
+                    historyLastExport: 'Last export: {when}',
+                    historySetDangerDesc: 'Deletes every entry on this device. This can’t be undone.',
+                    historyClearAll: 'Clear all history',
+                    historyConfirmTitle: 'Clear all {n} entries?',
+                    historyConfirmTitleOne: 'Clear all {n} entry?',
+                    historyConfirmDesc: 'This can’t be undone. Export first if you need them.',
+                    historyCancel: 'Cancel',
+                    historyConfirmClear: 'Clear',
+                    historyLimitConfirmTitle: 'Keep only {limit} entries?',
+                    historyLimitConfirmDesc: 'The {n} oldest entries will be deleted. This can’t be undone.',
+                    historyLimitConfirmDescOne: 'The oldest entry will be deleted. This can’t be undone.',
+                    historyLimitConfirmOk: 'Delete {n}',
+                    historyLoaded: 'Loaded “{when}”',
+                    historyUndo: 'Undo',
+                    historyUndone: 'Undone',
+                    historyDeleted: 'Entry deleted',
+                    historyCleared: 'Cleared {n} entries',
+                    historyClearedOne: 'Cleared {n} entry',
+                    historyExported: 'Exported {file}',
+                    historyImported: 'Imported {a}, skipped {b} duplicates',
+                    historyImportedOne: 'Imported {a}, skipped {b} duplicate',
+                    historyImportedInvalid: 'Imported {a}, skipped {b} duplicates and {c} invalid',
+                    historyImportedInvalidOne: 'Imported {a}, skipped {b} duplicate and {c} invalid',
+                    historyImportedTrimmed: '; {d} not kept (over the {limit}-entry limit)',
+                    historyImportBadFile: 'This file isn’t a history export',
+                    historyAutoOn: 'Auto-save turned on',
+                    historyAutoOff: 'Auto-save turned off. Existing entries are kept.',
+                    historyTooBig: 'Over 1 MB, so it wasn’t saved to history',
+                    historyIntro: 'Saved to history, only in this browser on this device. You can turn this off in History settings.',
+                    historyStoreFailed: 'Couldn’t save history',
+                    historyReadFailed: 'Couldn’t read this entry',
+                    historyCopyFailed: 'Couldn’t copy'
                 }
             };
 
@@ -3552,6 +6294,9 @@
                 if (activeJSONError && activeJSONError.showPanel) {
                     renderJSONErrorPanel();
                 }
+
+                // 历史按钮的读屏名称；历史开着时按新语言重画
+                refreshHistoryLanguage();
 
                 // 更新布局配置
                 if (layoutConfig[lang]) {
