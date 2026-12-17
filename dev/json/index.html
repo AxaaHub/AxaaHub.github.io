@@ -336,9 +336,11 @@
             background: color-mix(in srgb, var(--accent) 22%, transparent);
         }
 
-        /* 输入框或结果区有内容时点击不会填充，徽标不再显示可点击的样子 */
-        :root:has(#input:not(:placeholder-shown)) .logo-trigger,
-        :root:has(#output:not(:empty)) .logo-trigger {
+        /* 输入框或结果区有内容时点击不会填充，徽标不再显示可点击的样子。
+           :has 里从 body 起用 > 一级级写到 #input、#output（下面空状态提示那条同理）：写成 :root:has(#output…) 时，
+           结果区显示大 JSON（几十万个元素）后，页面里每插入一次元素都要多花几十毫秒重新判断。改这几层结构时这里要跟着改 */
+        body:has(> .container > .editor-container > #leftPanel > .input-editor > #input:not(:placeholder-shown)) .logo-trigger,
+        body:has(> .container > .editor-container > #rightPanel > .output-shell > #output:not(:empty)) .logo-trigger {
             cursor: default;
             transform: none;
             background: var(--accent-soft);
@@ -998,7 +1000,7 @@
             text-wrap: balance;
         }
 
-        :root:has(#input:not(:placeholder-shown)) .output-empty-sample {
+        .editor-container:has(> #leftPanel > .input-editor > #input:not(:placeholder-shown)) .output-empty-sample {
             display: none;
         }
 
