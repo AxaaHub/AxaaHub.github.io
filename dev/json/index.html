@@ -212,7 +212,8 @@
             box-sizing: border-box;
         }
 
-        [hidden] {
+        /* hidden="until-found"（结果区收起的子节点）留给浏览器处理：它要保持可查找，查找命中时由浏览器展开 */
+        [hidden]:not([hidden="until-found" i]) {
             display: none !important;
         }
 
@@ -1051,6 +1052,14 @@
             content: attr(data-n);
         }
 
+        /* 约 200 行一组，屏幕外的组跳过排版和绘制。content-visibility 会裁掉组外的内容，而行号靠负外边距伸在左边的行号栏里，
+           所以组用负外边距加等量内边距把行号栏包进来（嵌套的组左边缘都对齐在结果区左边，不会被外层的组裁掉） */
+        .CodeContainer .ln-group {
+            content-visibility: auto;
+            margin-left: calc(-1 * var(--ln-width));
+            padding-left: var(--ln-width);
+        }
+
         .ObjectBrace {
             color: var(--syn-brace);
             font-weight: 700;
@@ -1166,11 +1175,21 @@
             background: var(--accent-soft);
         }
 
+        /* 子节点块：每个成员一行。收起时带 hidden（支持时是 until-found），结尾括号那一行跟着隐藏，省略号显示出来 */
         .collapsible {
-            display: inline;
+            display: block;
         }
 
-        .collapsible.hidden {
+        /* until-found 时浏览器给的是 content-visibility: hidden 而不是 display: none。要脱离文字流并缩成 0×0，
+           「{ + ⧉ 33 ...}」才留在一行；用 inline-block 时 Chrome 查找命中后不展开 */
+        .collapsible[hidden] {
+            display: block;
+            position: absolute;
+            width: 0;
+            height: 0;
+        }
+
+        .collapsible[hidden]+.ln-tail {
             display: none;
         }
 
@@ -1180,7 +1199,7 @@
             display: none;
         }
 
-        .ellipsis.show {
+        .collapsible[hidden]~.ellipsis {
             display: inline;
         }
 
@@ -1412,19 +1431,22 @@
             text-align: left;
         }
 
+        /* 平时只有列表、设置页自己滚；窗口很矮（如底部停靠着开发者工具）、标题栏加确认块和底栏放不下时，整个弹层滚动 */
         .h-pop {
             right: 0;
             width: 400px;
+            overflow: auto;
         }
 
-        /* 预览卡贴在弹层左边、顶端对齐，宽度由脚本按左边的空位写进 --peek-w（300–440px）；只用来看，鼠标穿过去 */
+        /* 预览卡贴在弹层左边、顶端对齐，宽度由脚本按左边的空位写进 --peek-w（300–440px）；
+           鼠标能移进去滚着看全文、选文字、点「载入」 */
         .h-peek {
             right: calc(400px + 10px);
             width: var(--peek-w, 440px);
-            pointer-events: none;
         }
 
         .h-pop:focus,
+        .h-peek:focus,
         .h-sheet:focus,
         .h-peek-sheet:focus {
             outline: none;
@@ -1607,7 +1629,8 @@
             font-size: 12px;
             line-height: 17px;
             text-overflow: ellipsis;
-            white-space: nowrap;
+            /* 字符串里的连续空格照原样显示，只差几个空格的两条记录也看得出不同。摘要是压缩后的 JSON，字符串里的换行都已转义，仍是一行 */
+            white-space: pre;
         }
 
         .h-snippet .PropertyName,
@@ -1638,11 +1661,6 @@
         .h-peek-meta i {
             font-style: normal;
             opacity: 0.6;
-        }
-
-        .h-size.is-big {
-            color: var(--warning);
-            font-weight: 650;
         }
 
         .h-cur {
@@ -1687,6 +1705,12 @@
         .h-row.is-hover .h-time:has(+ .h-acts),
         .h-row:focus-within .h-time:has(+ .h-acts) {
             display: none;
+        }
+
+        /* 标题栏清空按钮的确认块：在标题栏下、列表上，不随列表滚动 */
+        .h-list-confirm {
+            flex: none;
+            padding: 10px 10px 2px;
         }
 
         .h-banner {
@@ -1944,6 +1968,7 @@
             touch-action: none;
         }
 
+        /* 窗口很矮时和弹层一样整个滚动 */
         .h-sheet {
             position: absolute;
             left: 0;
@@ -1952,7 +1977,7 @@
             height: 86%;
             display: flex;
             flex-direction: column;
-            overflow: hidden;
+            overflow: auto;
             padding: 0 env(safe-area-inset-right, 0px) env(safe-area-inset-bottom, 0px) env(safe-area-inset-left, 0px);
             border-radius: 16px 16px 0 0;
             background: var(--surface);
@@ -2012,9 +2037,15 @@
             white-space: nowrap;
         }
 
+        /* 代码区最高 20 行（行高 19px，加上下内边距）：读进全文后卡片不变高，鼠标正要去点的「载入」不会被挤走；
+           多出来的在代码区里上下滚，长行左右滚，滚到头不带动页面 */
         .h-peek-code {
+            min-height: 0;
+            max-height: calc(20 * 19px + 16px);
+            flex: 0 1 auto;
             padding: 8px 10px 8px 4px;
-            overflow: hidden;
+            overflow: auto;
+            overscroll-behavior: contain;
             background: var(--output-bg);
             color: var(--text);
             font-family: var(--font-mono);
@@ -2022,22 +2053,23 @@
             line-height: 19px;
         }
 
-        /* 不折行，长行在右边淡出 */
+        /* 不折行：按最长的一行撑开，代码区左右滚 */
         .h-peek-code .CodeContainer {
+            width: max-content;
+            min-width: 100%;
+            max-width: none;
             white-space: pre;
             word-break: normal;
             overflow-wrap: normal;
-            -webkit-mask-image: linear-gradient(90deg, #000 calc(100% - 28px), transparent);
-            mask-image: linear-gradient(90deg, #000 calc(100% - 28px), transparent);
         }
 
         .h-peek-foot {
             flex: none;
             display: flex;
-            flex-wrap: wrap;
+            align-items: center;
             justify-content: space-between;
-            gap: 2px 12px;
-            padding: 8px 12px;
+            gap: 12px;
+            padding: 6px 8px 6px 12px;
             border-top: 1px solid var(--line);
             background: var(--surface-soft);
             color: var(--text-3);
@@ -2046,10 +2078,17 @@
             line-height: 1.4;
         }
 
-        .h-peek-foot .is-warn,
-        .h-peek-note .is-warn {
-            color: var(--warning);
-            font-weight: 650;
+        .h-peek-lines {
+            min-width: 0;
+            overflow: hidden;
+            text-overflow: ellipsis;
+        }
+
+        .h-peek-foot .btn {
+            height: 26px;
+            padding: 0 10px;
+            border-radius: 8px;
+            font-size: 12px;
         }
 
         /* 不能悬停时点 ⋯ 弹出：贴底，左右下各留 8px；iPad 这类宽屏最宽 520px 居中 */
@@ -2085,7 +2124,7 @@
             font-size: 15px;
         }
 
-        /* 矮屏（小手机竖屏、手机横屏）放不下 20 行时代码区变矮、可以上下滚，下面的行数和大记录提醒不被裁掉 */
+        /* 代码区占满卡片剩下的高度，全文在里面上下左右滚，下面的行数不被裁掉 */
         .h-peek-body {
             min-height: 0;
             flex: 1;
@@ -2096,9 +2135,6 @@
         }
 
         .h-peek-body .h-peek-code {
-            min-height: 0;
-            overflow: hidden auto;
-            overscroll-behavior: contain;
             border: 1px solid var(--line);
             border-radius: 11px;
         }
@@ -2272,7 +2308,7 @@
                     <svg class="inline-icon history-icon-off" aria-hidden="true"><use href="#icon-history-off"></use></svg>
                 </button>
                 <div class="h-pop" id="history-pop" role="dialog" aria-labelledby="historyTitle" tabindex="-1" hidden></div>
-                <div class="h-peek" id="history-peek" aria-hidden="true" hidden></div>
+                <div class="h-peek" id="history-peek" role="dialog" tabindex="-1" hidden></div>
                 <input type="file" id="history-file" accept="application/json,.json" hidden>
             </div>
 
@@ -2871,48 +2907,97 @@
                 return n;
             }
 
-            // 结果区行号：每行开头放一个空标记，数字由 CSS 显示，不进入复制内容和字符统计
-            // 编号在渲染时固定，收起时被隐藏的行号跟着隐藏，行号会跳号
-            let outputLineCount = 0;
+            // ==== 结果区渲染 ====
+            // 每个成员（对象的键、数组的元素）渲染成一个块，行与行之间不靠 DOM 里的换行。成员多的容器按累计约 200 行分组，
+            // 组上用 content-visibility: auto：屏幕外的组不排版、不绘制，折叠一个节点时不用重排整个结果区。
+            // 行号：每行开头放一个空标记，数字由 CSS 显示，不进入复制内容；编号在渲染时固定，收起时被隐藏的行号跟着隐藏，行号会跳号
+            const OUTPUT_LINE_HEIGHT = 21;
+            const OUTPUT_GROUP_LINES = 200;
 
-            function lineMarker(n) {
-                return `<span class="ln" data-n="${n}"></span>`;
+            // 结果区当前显示的是什么：value 是显示的值，compact 为 true 时显示的是压缩后的一行，indent 是格式化用的缩进；
+            // chars、lines 是显示文本的字符数、行数，渲染时算好；nodes 按序号存各个可折叠节点的值，局部复制按图标上的序号取。
+            // 结果区空着、是报错面板时为 null。不能拿 currentJSON 代替：压缩不改 currentJSON
+            let outputView = null;
+
+            // 画出来过的组（浏览器记住了它的实际高度），和全部收起、全部展开后等着换成新元素的组，见 resetOutputGroupSizes
+            const renderedOutputGroups = new WeakSet();
+            const OUTPUT_REPLACE_BUDGET = 8;
+            let staleOutputGroups = [];
+            let staleOutputTimer = 0;
+
+            function showOutput(html, view) {
+                document.getElementById('output').innerHTML = html;
+                outputView = view;
             }
 
-            function nextLine() {
-                outputLineCount++;
-                return '\n' + lineMarker(outputLineCount);
+            // 格式化后的文本。超出范围的数字（如 1e400、几百位的整数）解析后是 Infinity，JSON.stringify 会悄悄写成 null；
+            // 这里照结果区显示的写成 Infinity：先换成带 \u0000 前缀的字符串，再去掉引号和前缀
+            function stringifyFormatted(value, indent) {
+                let found = false;
+                const text = JSON.stringify(value, (key, item) => {
+                    if (typeof item !== 'number' || Number.isFinite(item)) {
+                        return item;
+                    }
+                    found = true;
+                    return '\u0000' + item;
+                }, indent);
+                return found ? text.replace(/"\\u0000(-?Infinity)"/g, '$1') : text;
+            }
+
+            // 复制的文字由数据得出，不受收起状态影响。不传 index 时是结果区显示的全部文本；
+            // 传了是那个节点按当前缩进格式化、从第 0 层算起的文本。没有可复制的内容时返回 null
+            function outputCopyText(index) {
+                if (!outputView) {
+                    return null;
+                }
+                if (index === undefined) {
+                    return outputView.compact ? JSON.stringify(outputView.value) : stringifyFormatted(outputView.value, outputView.indent);
+                }
+                const node = outputView.nodes[index];
+                return node === undefined ? null : stringifyFormatted(node, outputView.indent);
+            }
+
+            // 新起一行：换行符计入字符数
+            function outputLineMarker(state) {
+                state.line++;
+                state.chars++;
+                return `<span class="ln" data-n="${state.line}"></span>`;
             }
 
             function wrapCodeHTML(body, lineCount) {
                 const digits = Math.max(2, String(lineCount).length);
-                return `<pre class="CodeContainer has-ln" style="--ln-digits:${digits}">${lineMarker(1)}${body}</pre>`;
+                return `<pre class="CodeContainer has-ln" style="--ln-digits:${digits}"><span class="ln" data-n="1"></span>${body}</pre>`;
             }
 
+            // 返回 { html, chars, lines, nodes }
             function renderFormattedHTML(value) {
-                outputLineCount = 1;
-                const body = processValue(value, 0, false);
-                return wrapCodeHTML(body, outputLineCount);
+                const state = { line: 1, chars: 0, nodes: [] };
+                const body = renderOutputValue(value, 0, false, state);
+                return { html: wrapCodeHTML(body, state.line), chars: state.chars, lines: state.line, nodes: state.nodes };
             }
 
-            function processValue(value, indent, addComma) {
-                const comma = addComma ? '<span class="Comma">,</span>' : '';
+            function renderOutputValue(value, depth, addComma, state) {
+                let comma = '';
+                if (addComma) {
+                    comma = '<span class="Comma">,</span>';
+                    state.chars++;
+                }
                 const type = typeof value;
 
                 if (value === null) {
+                    state.chars += 4;
                     return `<span class="Null">null</span>${comma}`;
                 }
 
-                if (type === 'boolean') {
-                    return `<span class="Boolean">${value}</span>${comma}`;
-                }
-
-                if (type === 'number') {
-                    return `<span class="Number">${value}</span>${comma}`;
+                if (type === 'boolean' || type === 'number') {
+                    const text = String(value);
+                    state.chars += text.length;
+                    return `<span class="${type === 'number' ? 'Number' : 'Boolean'}">${text}</span>${comma}`;
                 }
 
                 if (type === 'string') {
                     const jsonStr = JSON.stringify(value);
+                    state.chars += jsonStr.length;
                     if (/^https?:\/\//i.test(value)) {
                         const inner = jsonStr.slice(1, -1);
                         return `<span class="String">"<span class="json-link" data-url="${escapeHtml(value)}" onclick="handleLinkClick(event, this)">${escapeHtml(inner)}</span>"</span>${comma}`;
@@ -2920,64 +3005,77 @@
                     return `<span class="String">${escapeHtml(jsonStr)}</span>${comma}`;
                 }
 
-                if (Array.isArray(value)) {
-                    return processArray(value, indent, comma);
-                }
-
                 if (type === 'object') {
-                    return processObject(value, indent, comma);
+                    return renderOutputContainer(value, depth, comma, state);
                 }
 
-                return `${value}${comma}`;
+                const text = String(value);
+                state.chars += text.length;
+                return `${text}${comma}`;
             }
 
-            function processArray(arr, indent, comma) {
-                if (arr.length === 0) {
-                    return `<span class="ArrayBrace">[]</span>${comma}`;
-                }
-
-                const tabs = INDENT_CHAR.repeat(indent);
-                const innerTabs = INDENT_CHAR.repeat(indent + 1);
-
-                let html = `<span class="ArrayBrace">[</span><span class="collapse-icon" onclick="toggleCollapse(this)">−</span><span class="copy-icon" onclick="copySection(this)" title="Copy">⧉</span><span class="count-badge" title="${getText('countItemsTitle')}">${arr.length}</span><span class="collapsible">`;
-
-                for (let i = 0; i < arr.length; i++) {
-                    const isLast = i === arr.length - 1;
-                    html += `${nextLine()}${innerTabs}${processValue(arr[i], indent + 1, !isLast)}`;
-                }
-
-                html += `${nextLine()}${tabs}</span><span class="ellipsis">...</span><span class="ArrayBrace">]</span>${comma}`;
-
-                return html;
+            // 一组成员：data-lines 是展开时的行数，data-members 是成员数（子节点都收起时的行数），全部收起、全部展开时按它们重估高度
+            function outputGroupHTML(group) {
+                return `<div class="ln-group" data-lines="${group.lines}" data-members="${group.members}" style="contain-intrinsic-size:auto ${group.lines * OUTPUT_LINE_HEIGHT}px">${group.rows}</div>`;
             }
 
-            function processObject(obj, indent, comma) {
-                const keys = Object.keys(obj);
-                if (keys.length === 0) {
-                    return `<span class="ObjectBrace">{}</span>${comma}`;
+            // 结构：左括号 → 折叠图标 → 复制图标（带节点序号）→ 计数 → 子节点块 → 结尾括号那一行的行号和缩进 → 省略号 → 右括号。
+            // 收起时子节点块和结尾那一行一起隐藏，省略号显示出来，整个节点留在一行（见 CSS）
+            function renderOutputContainer(value, depth, comma, state) {
+                const isArray = Array.isArray(value);
+                const keys = isArray ? null : Object.keys(value);
+                const size = isArray ? value.length : keys.length;
+                const brace = isArray ? 'ArrayBrace' : 'ObjectBrace';
+                state.chars += 2;
+                if (size === 0) {
+                    return `<span class="${brace}">${isArray ? '[]' : '{}'}</span>${comma}`;
                 }
 
-                const tabs = INDENT_CHAR.repeat(indent);
-                const innerTabs = INDENT_CHAR.repeat(indent + 1);
-
-                let html = `<span class="ObjectBrace">{</span><span class="collapse-icon" onclick="toggleCollapse(this)">−</span><span class="copy-icon" onclick="copySection(this)" title="Copy">⧉</span><span class="count-badge" title="${getText('countKeysTitle')}">${keys.length}</span><span class="collapsible">`;
-
-                for (let i = 0; i < keys.length; i++) {
-                    const key = keys[i];
-                    const isLast = i === keys.length - 1;
-                    html += `${nextLine()}${innerTabs}<span class="PropertyName">${escapeHtml(JSON.stringify(key))}</span>: ${processValue(obj[key], indent + 1, !isLast)}`;
+                const index = state.nodes.push(value) - 1;
+                const pad = INDENT_CHAR.repeat(depth + 1);
+                const firstLine = state.line;
+                const groups = [];
+                let group = { rows: '', lines: 0, members: 0 };
+                let groupStart = state.line;
+                for (let i = 0; i < size; i++) {
+                    let row = `<div>${outputLineMarker(state)}${pad}`;
+                    state.chars += pad.length;
+                    if (!isArray) {
+                        const key = JSON.stringify(keys[i]);
+                        state.chars += key.length + 2;
+                        row += `<span class="PropertyName">${escapeHtml(key)}</span>: `;
+                    }
+                    group.rows += row + renderOutputValue(isArray ? value[i] : value[keys[i]], depth + 1, i < size - 1, state) + '</div>';
+                    group.members++;
+                    if (state.line - groupStart >= OUTPUT_GROUP_LINES || i === size - 1) {
+                        group.lines = state.line - groupStart;
+                        groups.push(group);
+                        group = { rows: '', lines: 0, members: 0 };
+                        groupStart = state.line;
+                    }
                 }
+                // 成员加起来不到一组的不包：它们在外层的组里，包了也省不下什么
+                const body = state.line - firstLine > OUTPUT_GROUP_LINES ? groups.map(outputGroupHTML).join('') : groups.map(item => item.rows).join('');
+                const tail = `<span class="ln-tail">${outputLineMarker(state)}${INDENT_CHAR.repeat(depth)}</span>`;
+                state.chars += INDENT_CHAR.length * depth;
+                const title = getText(isArray ? 'countItemsTitle' : 'countKeysTitle');
 
-                html += `${nextLine()}${tabs}</span><span class="ellipsis">...</span><span class="ObjectBrace">}</span>${comma}`;
+                return `<span class="${brace}">${isArray ? '[' : '{'}</span><span class="collapse-icon">−</span>`
+                    + `<span class="copy-icon" data-node="${index}" title="Copy">⧉</span><span class="count-badge" title="${title}">${size}</span>`
+                    + `<div class="collapsible">${body}</div>${tail}<span class="ellipsis">...</span><span class="${brace}">${isArray ? ']' : '}'}</span>${comma}`;
+            }
 
-                return html;
+            function showFormattedOutput(value, indent) {
+                const rendered = renderFormattedHTML(value);
+                showOutput(rendered.html, { value, indent, compact: false, chars: rendered.chars, lines: rendered.lines, nodes: rendered.nodes });
+                updateToggleButton();
+                updateOutputInfo();
             }
 
             // options.record 为 false 时不记入历史（填示例、从历史载入）
             function formatJSON(options) {
                 const rawInput = document.getElementById('input').value;
                 const input = rawInput.trim();
-                const output = document.getElementById('output');
 
                 if (!input) {
                     showToast(getText('toastInputEmpty'), 'error');
@@ -2986,13 +3084,11 @@
 
                 clearJSONError();
                 try {
-                    getIndent();
+                    const indent = getIndent();
                     currentJSON = parseJSONInput(input);
-                    output.innerHTML = renderFormattedHTML(currentJSON);
-                    updateToggleButton();
-                    updateOutputInfo();
+                    showFormattedOutput(currentJSON, indent);
                 } catch (e) {
-                    output.innerHTML = '';
+                    showOutput('', null);
                     currentJSON = null;
                     // 传原文而不是 trim 后的文本，行列才能对上输入框
                     reportJSONError(rawInput, e, 'panel');
@@ -3007,11 +3103,7 @@
 
             function onIndentChange() {
                 if (!currentJSON) return;
-                getIndent();
-                const output = document.getElementById('output');
-                output.innerHTML = renderFormattedHTML(currentJSON);
-                updateToggleButton();
-                updateOutputInfo();
+                showFormattedOutput(currentJSON, getIndent());
             }
 
             // 缩进分段控件：当前值存在隐藏的 #indent 里，getIndent() 照旧从它读取。
@@ -3031,52 +3123,56 @@
                 });
             }
 
+            // 收起用 hidden="until-found"：页内查找命中收起的内容时，浏览器先派发 beforematch 再去掉 hidden，展开它；
+            // 不支持的浏览器退回普通的 hidden
+            const OUTPUT_HIDDEN_VALUE = 'onbeforematch' in document.body ? 'until-found' : '';
+
+            function collapseIconOf(collapsible) {
+                let node = collapsible.previousElementSibling;
+                while (node && !node.classList.contains('collapse-icon')) {
+                    node = node.previousElementSibling;
+                }
+                return node;
+            }
+
+            // 嵌套超过 HTML 解析器的层数上限（512）时结构会变，找不到图标就只改收起状态，不报错
+            function syncCollapseIcon(collapsible, collapsed) {
+                const icon = collapseIconOf(collapsible);
+                if (!icon) {
+                    return;
+                }
+                icon.classList.toggle('collapsed', collapsed);
+                icon.textContent = collapsed ? '+' : '−';
+            }
+
+            // 省略号和结尾括号那一行跟着子节点块的 hidden 显示或隐藏（见 CSS），这里只改图标
+            function setNodeCollapsed(collapsible, collapsed) {
+                if (collapsed) {
+                    collapsible.setAttribute('hidden', OUTPUT_HIDDEN_VALUE);
+                } else {
+                    collapsible.removeAttribute('hidden');
+                }
+                syncCollapseIcon(collapsible, collapsed);
+            }
+
             function toggleCollapse(icon) {
                 const collapsible = nextSiblingByClass(icon, 'collapsible');
-                const ellipsis = nextSiblingByClass(collapsible, 'ellipsis');
-
-                if (collapsible.classList.contains('hidden')) {
-                    collapsible.classList.remove('hidden');
-                    ellipsis.classList.remove('show');
-                    icon.classList.remove('collapsed');
-                    icon.textContent = '−';
-                } else {
-                    collapsible.classList.add('hidden');
-                    ellipsis.classList.add('show');
-                    icon.classList.add('collapsed');
-                    icon.textContent = '+';
+                if (!collapsible) {
+                    return;
                 }
+                const expanding = collapsible.hasAttribute('hidden');
+                if (expanding && staleOutputGroups.length) {
+                    replaceStaleOutputGroups(Infinity);
+                }
+                setNodeCollapsed(collapsible, !expanding);
                 updateToggleButton();
             }
 
             function copySection(copyIcon) {
-                // Structure: openBrace → collapseIcon → copyIcon → countBadge → collapsible → ellipsis → closeBrace
-                const collapseIcon = copyIcon.previousElementSibling;
-                const openBrace = collapseIcon.previousElementSibling;
-                const collapsible = nextSiblingByClass(copyIcon, 'collapsible');
-                const ellipsis = nextSiblingByClass(collapsible, 'ellipsis');
-                const closeBrace = ellipsis.nextElementSibling;
-
-                // Clone collapsible content, remove icons and ellipsis
-                const clone = collapsible.cloneNode(true);
-                clone.querySelectorAll('.collapse-icon, .copy-icon, .count-badge, .ellipsis').forEach(el => el.remove());
-
-                const raw = openBrace.textContent + clone.textContent.trimEnd() + '\n' + closeBrace.textContent;
-
-                // Remove excess indentation from inner lines, keeping one indent level
-                const lines = raw.split('\n');
-                if (lines.length > 2) {
-                    const innerLines = lines.slice(1, -1);
-                    const indents = innerLines.filter(l => l.trim()).map(l => l.match(/^(\s*)/)[1].length);
-                    const minIndent = Math.min(...indents);
-                    const remove = minIndent - INDENT_CHAR.length;
-                    if (remove > 0) {
-                        for (let i = 1; i < lines.length - 1; i++) {
-                            lines[i] = lines[i].slice(remove);
-                        }
-                    }
+                const text = outputCopyText(Number(copyIcon.dataset.node));
+                if (text === null) {
+                    return;
                 }
-                const text = lines.join('\n');
 
                 navigator.clipboard.writeText(text).then(() => {
                     // Brief visual feedback
@@ -3098,49 +3194,78 @@
             }
 
             function toggleCollapseAll() {
-                const icons = document.querySelectorAll('.collapse-icon');
-                const hasCollapsed = Array.from(icons).some(icon => icon.classList.contains('collapsed'));
-
-                if (hasCollapsed) {
+                if (document.querySelector('#output .collapsible[hidden]')) {
                     expandAll();
                 } else {
                     collapseAll();
                 }
             }
 
-            function expandAll() {
-                const icons = document.querySelectorAll('.collapse-icon');
-                icons.forEach(icon => {
-                    const collapsible = nextSiblingByClass(icon, 'collapsible');
-                    const ellipsis = nextSiblingByClass(collapsible, 'ellipsis');
-                    collapsible.classList.remove('hidden');
-                    ellipsis.classList.remove('show');
-                    icon.classList.remove('collapsed');
-                    icon.textContent = '−';
-                });
+            function setAllCollapsed(collapsed) {
+                const output = document.getElementById('output');
+                output.querySelectorAll('.collapsible').forEach(collapsible => setNodeCollapsed(collapsible, collapsed));
+                resetOutputGroupSizes(output, collapsed);
                 updateToggleButton();
                 updateOutputInfo();
             }
 
+            function expandAll() {
+                setAllCollapsed(false);
+            }
+
             function collapseAll() {
-                const icons = document.querySelectorAll('.collapse-icon');
-                icons.forEach(icon => {
-                    const collapsible = nextSiblingByClass(icon, 'collapsible');
-                    const ellipsis = nextSiblingByClass(collapsible, 'ellipsis');
-                    collapsible.classList.add('hidden');
-                    ellipsis.classList.add('show');
-                    icon.classList.add('collapsed');
-                    icon.textContent = '+';
+                setAllCollapsed(true);
+            }
+
+            // 全部收起、全部展开后，组里的行数整个变了：屏幕外的组还按渲染时的估算高度、或浏览器记住的上次实际高度（auto）占位，
+            // 再展开根节点时滚动条严重失真。这里按新状态重估（全部收起时每个成员一行）。
+            // 浏览器只给画出来过的组记高度，没画过的改估算值就行；画过的要换成新元素才能让浏览器忘掉：
+            // 实测 Chrome 去掉 auto 只是暂时不用记住的高度，组在屏幕外时（或在收起的节点里时）旧高度照样生效
+            function resetOutputGroupSizes(output, collapsed) {
+                staleOutputGroups = [];
+                output.querySelectorAll('.ln-group').forEach(group => {
+                    const lines = Number(collapsed ? group.dataset.members : group.dataset.lines);
+                    const size = `auto ${lines * OUTPUT_LINE_HEIGHT}px`;
+                    if (renderedOutputGroups.has(group)) {
+                        staleOutputGroups.push({ group, size });
+                    } else {
+                        group.style.containIntrinsicSize = size;
+                    }
                 });
-                updateToggleButton();
-                updateOutputInfo();
+                clearTimeout(staleOutputTimer);
+                staleOutputTimer = staleOutputGroups.length ? setTimeout(replaceStaleOutputGroups, 0, OUTPUT_REPLACE_BUDGET) : 0;
+            }
+
+            // 把记住了旧高度的组换成新元素：新元素按估算高度占位，画出来后浏览器再记它的实际高度。
+            // 挪子节点要拆掉它们的排版对象，样本文件（845 KB）整个滚过一遍后全换要近 100 ms，所以在后台分批换，
+            // 每批不超过 budget 毫秒；换完之前要展开节点时，先把剩下的一次换完（budget 传 Infinity）
+            function replaceStaleOutputGroups(budget) {
+                clearTimeout(staleOutputTimer);
+                staleOutputTimer = 0;
+                const output = document.getElementById('output');
+                const started = performance.now();
+                while (staleOutputGroups.length && performance.now() - started < budget) {
+                    const { group, size } = staleOutputGroups.pop();
+                    // 结果区已经重画、或移进了撤销用的 fragment
+                    if (!output.contains(group)) {
+                        continue;
+                    }
+                    const fresh = group.cloneNode(false);
+                    fresh.style.containIntrinsicSize = size;
+                    while (group.firstChild) {
+                        fresh.appendChild(group.firstChild);
+                    }
+                    group.replaceWith(fresh);
+                }
+                if (staleOutputGroups.length) {
+                    staleOutputTimer = setTimeout(replaceStaleOutputGroups, 0, budget);
+                }
             }
 
             function updateToggleButton() {
                 const btn = document.getElementById('toggleCollapseBtn');
-                const icons = document.querySelectorAll('.collapse-icon');
 
-                if (icons.length === 0) {
+                if (!document.querySelector('#output .collapse-icon')) {
                     btn.disabled = true;
                     btn.textContent = getText('toggleCollapseBtn');
                     return;
@@ -3148,9 +3273,7 @@
 
                 btn.disabled = false;
 
-                const hasCollapsed = Array.from(icons).some(icon => icon.classList.contains('collapsed'));
-
-                if (hasCollapsed) {
+                if (document.querySelector('#output .collapsible[hidden]')) {
                     btn.textContent = getText('toggleExpandBtn');
                 } else {
                     btn.textContent = getText('toggleCollapseBtn');
@@ -3160,7 +3283,6 @@
             function compressJSON() {
                 const rawInput = document.getElementById('input').value;
                 const input = rawInput.trim();
-                const output = document.getElementById('output');
 
                 if (!input) {
                     showToast(getText('toastInputEmpty'), 'error');
@@ -3172,12 +3294,12 @@
                 try {
                     parsed = parseJSONInput(input);
                     const compressed = JSON.stringify(parsed);
-                    output.innerHTML = wrapCodeHTML(escapeHtml(compressed), 1);
+                    showOutput(wrapCodeHTML(escapeHtml(compressed), 1), { value: parsed, indent: null, compact: true, chars: compressed.length, lines: 1, nodes: [] });
                     showToast(getText('toastCompressSuccess') + (input.length - compressed.length) + getText('toastCompressChars'), 'success');
                     updateOutputInfo();
                     updateToggleButton();
                 } catch (e) {
-                    output.innerHTML = '';
+                    showOutput('', null);
                     reportJSONError(rawInput, e, 'panel');
                     updateOutputInfo();
                     updateToggleButton();
@@ -3208,7 +3330,7 @@
             function clearAll() {
                 document.getElementById('input').value = '';
                 refreshInputEditor();
-                document.getElementById('output').innerHTML = '';
+                showOutput('', null);
                 currentJSON = null;
                 updateInputInfo();
                 updateOutputInfo();
@@ -3224,7 +3346,7 @@
                 if (output.querySelector('.json-error')) {
                     clearJSONError();
                 }
-                output.innerHTML = '';
+                showOutput('', null);
                 currentJSON = null;
                 updateOutputInfo();
                 updateToggleButton();
@@ -3261,19 +3383,12 @@
             }
 
             function copyOutput() {
-                const output = document.getElementById('output');
-                // 结果区显示的是报错时，按没有结果处理
-                if (!output.querySelector('.CodeContainer')) {
+                // 结果区空着、显示的是报错时，按没有结果处理
+                const textContent = outputCopyText();
+                if (textContent === null) {
                     showToast(getText('toastCopyEmpty'), 'error');
                     return;
                 }
-
-                // 克隆输出内容，移除三角符号、拷贝按钮、计数标签和省略号
-                const clone = output.cloneNode(true);
-                clone.querySelectorAll('.collapse-icon, .copy-icon, .count-badge, .ellipsis').forEach(el => el.remove());
-
-                // 获取纯文本内容（不含HTML标签、三角符号和省略号）
-                const textContent = clone.textContent;
 
                 navigator.clipboard.writeText(textContent).then(() => {
                     showToast(getText('toastCopySuccess'), 'success');
@@ -3375,21 +3490,11 @@
                 document.getElementById('inputInfo').textContent = formatPanelInfo(input.length, countLines(input));
             }
 
+            // 字符数、行数在渲染时算好；结果区空着、显示的是报错时为 0
             function updateOutputInfo() {
-                const output = document.getElementById('output');
-                // 结果区显示的是报错时，按没有结果处理
-                if (!output.querySelector('.CodeContainer')) {
-                    document.getElementById('outputInfo').textContent = formatPanelInfo(0, 0);
-                    return;
-                }
-
-                // 克隆输出内容，移除三角符号、拷贝按钮、计数标签和省略号
-                const clone = output.cloneNode(true);
-                clone.querySelectorAll('.collapse-icon, .copy-icon, .count-badge, .ellipsis').forEach(el => el.remove());
-
-                // 计算字符数（排除三角符号和省略号）
-                const text = clone.textContent;
-                document.getElementById('outputInfo').textContent = formatPanelInfo(text.length, countLines(text));
+                const chars = outputView ? outputView.chars : 0;
+                const lines = outputView ? outputView.lines : 0;
+                document.getElementById('outputInfo').textContent = formatPanelInfo(chars, lines);
             }
 
             // 支持快捷键
@@ -3429,6 +3534,36 @@
                 document.body.classList.remove('link-modifier-active');
             });
 
+            // 结果区的折叠、局部复制图标：在 #output 上统一处理点击
+            document.getElementById('output').addEventListener('click', function (event) {
+                const icon = event.target.closest('.collapse-icon, .copy-icon');
+                if (!icon) return;
+                if (icon.classList.contains('collapse-icon')) {
+                    toggleCollapse(icon);
+                } else {
+                    copySection(icon);
+                }
+            });
+
+            // 页内查找命中收起的内容：浏览器派发 beforematch 后去掉 hidden 展开它，这里把图标同步成展开。
+            // 去掉 hidden 发生在事件处理完之后，「全部展开 / 收起」按钮等到下一轮再按实际状态更新
+            document.getElementById('output').addEventListener('beforematch', function (event) {
+                if (event.target.classList.contains('collapsible')) {
+                    if (staleOutputGroups.length) {
+                        replaceStaleOutputGroups(Infinity);
+                    }
+                    syncCollapseIcon(event.target, false);
+                    setTimeout(updateToggleButton, 0);
+                }
+            });
+
+            // 记下画出来过的组（不支持这个事件的浏览器记不下，全部收起、展开时只改估算值）。这个事件不冒泡，在捕获阶段接
+            document.getElementById('output').addEventListener('contentvisibilityautostatechange', function (event) {
+                if (!event.skipped && event.target.classList.contains('ln-group')) {
+                    renderedOutputGroups.add(event.target);
+                }
+            }, true);
+
             // Input 粘贴后，若结果区为空则自动格式化
             document.getElementById('input').addEventListener('paste', function () {
                 setTimeout(function () {
@@ -3455,8 +3590,34 @@
             const IOS_TEXTAREA_INSET = IS_IOS ? 3 : 0;
             // 超过这个长度时，镜像层改为停顿后再刷新，避免大文本逐字卡顿
             const LARGE_INPUT_CHARS = 200000;
+            // 超过 LARGE_INPUT_CHARS、并且有一行比这还长时，镜像层不放正文
+            const INPUT_LONG_LINE_CHARS = 20000;
+
+            // 镜像层要把正文排一遍版才知道每行折到哪里，几十万字符挤在一行里时每次重排都要几百毫秒。
+            // 这种输入镜像层不放正文：只有一行时显示行号 1，多行时不显示行号，也不画错误标记。行多的大文本照旧逐行画
+            function isBareInput(text) {
+                if (text.length <= LARGE_INPUT_CHARS) {
+                    return false;
+                }
+                let start = 0;
+                while (start <= text.length) {
+                    let end = text.indexOf('\n', start);
+                    if (end === -1) {
+                        end = text.length;
+                    }
+                    if (end - start > INPUT_LONG_LINE_CHARS) {
+                        return true;
+                    }
+                    start = end + 1;
+                }
+                return false;
+            }
 
             let backdropLines = [];
+            // 镜像层是否不放正文（isBareInput），以及这时输入框是不是只有一行
+            let inputBare = false;
+            let inputBareSingleLine = false;
+            let backdropPaddingTop = -1;
             let backdropFrame = 0;
             let backdropTimer = 0;
             let inputLineDigits = 0;
@@ -3496,6 +3657,15 @@
 
             // 二分找到可见区上沿所在的行，从它的上一行画到可见区下沿之外的第一行；首尾各多画一行，兜住位置取整的误差
             function renderVisibleLineNumbers() {
+                if (inputBare) {
+                    // 镜像层没有正文、滚不到输入框的位置，行号 1 按输入框的滚动距离往上挪，跟着正文滚走
+                    if (backdropPaddingTop < 0) {
+                        backdropPaddingTop = parseFloat(getComputedStyle(inputBackdrop).paddingTop);
+                    }
+                    const top = backdropPaddingTop + inputBackdrop.scrollTop - document.getElementById('input').scrollTop;
+                    inputLineNumbers.innerHTML = inputBareSingleLine ? `<div class="bd-num" style="top:${top}px">1</div>` : '';
+                    return;
+                }
                 const rows = inputRows.children;
                 const count = backdropLines.length;
                 const viewTop = inputBackdrop.scrollTop;
@@ -3533,7 +3703,21 @@
                 backdropFrame = 0;
                 backdropTimer = 0;
 
-                const lines = document.getElementById('input').value.split('\n');
+                const text = document.getElementById('input').value;
+                if (isBareInput(text)) {
+                    // 清掉正文；之后变回普通输入时，backdropLines 为空，下面会从头逐行画
+                    clearInputMark();
+                    inputRows.textContent = '';
+                    backdropLines = [];
+                    inputBare = true;
+                    inputBareSingleLine = text.indexOf('\n') === -1;
+                    setInputLineDigits(2);
+                    syncBackdropBox();
+                    return;
+                }
+                inputBare = false;
+
+                const lines = text.split('\n');
                 const old = backdropLines;
                 let head = 0;
                 const shorter = Math.min(old.length, lines.length);
@@ -3564,12 +3748,15 @@
                 }
                 backdropLines = lines;
 
-                const digits = Math.max(2, String(lines.length).length);
+                setInputLineDigits(Math.max(2, String(lines.length).length));
+                syncBackdropBox();
+            }
+
+            function setInputLineDigits(digits) {
                 if (digits !== inputLineDigits) {
                     inputLineDigits = digits;
                     document.getElementById('inputEditor').style.setProperty('--input-ln-digits', digits);
                 }
-                syncBackdropBox();
             }
 
             function scheduleBackdropUpdate() {
@@ -3606,6 +3793,10 @@
             function markInputError(info) {
                 flushInputBackdrop();
                 clearInputMark();
+                // 镜像层不放正文时不画标记，报错面板和提示照常
+                if (inputBare) {
+                    return;
+                }
                 const index = info.line - 1;
                 const row = inputRows.children[index];
                 if (!row) {
@@ -3666,7 +3857,7 @@
                     return;
                 }
                 const output = document.getElementById('output');
-                output.innerHTML = buildJSONErrorPanelHTML(document.getElementById('input').value, activeJSONError.info);
+                showOutput(buildJSONErrorPanelHTML(document.getElementById('input').value, activeJSONError.info), null);
                 revealSnippetCaret(output);
                 updateOutputInfo();
                 updateToggleButton();
@@ -3691,7 +3882,7 @@
                 if (activeJSONError && activeJSONError.showPanel) {
                     const output = document.getElementById('output');
                     if (output.querySelector('.json-error')) {
-                        output.innerHTML = '';
+                        showOutput('', null);
                         updateOutputInfo();
                         updateToggleButton();
                     }
@@ -3705,6 +3896,23 @@
                     return;
                 }
                 const input = document.getElementById('input');
+                flushInputBackdrop();
+                if (inputBare) {
+                    // 镜像层平时不放正文，算不出出错处在哪：临时放进出错处之前的文字量一次，量完就清掉。
+                    // 不能交给浏览器滚：实测 Chrome 在失焦时选好再聚焦，也不会把输入框滚到选区
+                    const { start, end } = activeJSONError.info;
+                    const row = document.createElement('div');
+                    row.className = 'bd-line';
+                    row.innerHTML = escapeHtml(input.value.slice(0, start)) + `<span class="err-mark">${escapeHtml(input.value.slice(start, end))}</span>`;
+                    inputRows.appendChild(row);
+                    const top = row.lastChild.offsetTop;
+                    row.remove();
+                    input.focus();
+                    input.setSelectionRange(start, end);
+                    input.scrollTop = Math.max(0, top - input.clientHeight / 3);
+                    syncBackdropScroll();
+                    return;
+                }
                 input.focus();
                 input.setSelectionRange(activeJSONError.info.start, activeJSONError.info.end);
                 requestAnimationFrame(() => revealInputError(true));
@@ -3764,12 +3972,18 @@
             }
 
             // ==== 历史记录：纯函数（json.history.test.js 单独加载这一段） ====
-            // 规则见 Docs/history-design.html 第 05 节：单条超过 1 MB 不记，512 KB 以上提醒载入会慢；
-            // 预览卡用记下时存好的前 20 行（2 空格缩进，每行最多 200 个字符），列表那一行是压缩后的前 160 个字符
+            // 规则见 Docs/history-design.html 第 05 节：单条超过 1 MB 不记；512 KB 以上载入时先让弹层收起的那一帧画出来再格式化。
+            // 预览卡先显示记下时存好的前 20 行（2 空格缩进，每行最多 200 个字符），鼠标移进卡片（iPhone 打开卡片）后再读原文，
+            // 按行取全文、每行最多 2000 个字符，每批追加 200 行；列表那一行是压缩后的前 160 个字符
             const HISTORY_MAX_BYTES = 1024 * 1024;
             const HISTORY_BIG_BYTES = 512 * 1024;
             const HISTORY_HEAD_LINES = 20;
             const HISTORY_HEAD_LINE_CHARS = 200;
+            const HISTORY_PEEK_LINE_CHARS = 2000;
+            const HISTORY_PEEK_BATCH = 200;
+            const HISTORY_PEEK_LINE_HEIGHT = 19;
+            // 判断鼠标是不是朝预览卡移动时，卡片上、下、左三边各放宽这么多像素
+            const HISTORY_PEEK_AIM_MARGIN = 40;
             const HISTORY_PREVIEW_CHARS = 160;
             const HISTORY_LIMITS = [20, 50, 100];
             const HISTORY_DEFAULT_LIMIT = 50;
@@ -3883,6 +4097,19 @@
                 };
                 walk(value, 0, '', false);
                 return lines;
+            }
+
+            // 存好的前 20 行是不是不全：后面还有行，或者有一行到了 200 个字符的截断长度（截断处是代理对时少一个）
+            function isHistoryHeadPartial(entry) {
+                const head = Array.isArray(entry.head) ? entry.head : [];
+                return entry.lines > head.length || head.some(line => String(line).length >= HISTORY_HEAD_LINE_CHARS - 1);
+            }
+
+            // 预览卡的全文：与 JSON.stringify(value, null, 2) 逐行相同，超过 2000 个字符的行截断并加省略号
+            function historyPeekLines(value) {
+                return JSON.stringify(value, null, 2).split('\n').map(line => (line.length > HISTORY_PEEK_LINE_CHARS
+                    ? clipHistoryText(line, HISTORY_PEEK_LINE_CHARS) + '…'
+                    : line));
             }
 
             // 列表那一行：压缩 JSON 的前 160 个字符，够长就停；停下后补上的括号落在 160 之后，会被截掉
@@ -4073,6 +4300,25 @@
                     return new Date(date.getFullYear(), date.getMonth(), date.getDate()).getTime();
                 };
                 return Math.round((startOf(now) - startOf(time)) / 86400000);
+            }
+
+            // 点 p 在不在三角形 abc 里（边上也算）：三条边的叉积同号
+            function historyPointInTriangle(p, a, b, c) {
+                const cross = (o, u, v) => (u.x - o.x) * (v.y - o.y) - (u.y - o.y) * (v.x - o.x);
+                const d1 = cross(a, b, p);
+                const d2 = cross(b, c, p);
+                const d3 = cross(c, a, p);
+                return !((d1 < 0 || d2 < 0 || d3 < 0) && (d1 > 0 || d2 > 0 || d3 > 0));
+            }
+
+            // 鼠标从 prev 移到 point 是不是正朝预览卡去。卡片在列表左边、顶端对齐，可能比列表矮：
+            // 从靠下的行斜着过去会从底边进，所以右边、底边都算。
+            // 手移动的路线是弯的，去右下角的「载入」时常常先往下偏，所以上、下、左三边各放宽一些
+            function isHistoryAimingAtCard(point, prev, card) {
+                const bottom = card.bottom + HISTORY_PEEK_AIM_MARGIN;
+                const corner = { x: card.right, y: bottom };
+                return historyPointInTriangle(point, prev, { x: card.right, y: card.top - HISTORY_PEEK_AIM_MARGIN }, corner)
+                    || historyPointInTriangle(point, prev, corner, { x: card.left - HISTORY_PEEK_AIM_MARGIN, y: bottom });
             }
             // ==== 历史记录纯函数结束 ====
 
@@ -4395,6 +4641,16 @@
 
             // ==== 历史记录：界面（顶栏按钮、弹层或底部面板、悬停预览卡、iPhone 的预览卡） ====
             const HISTORY_PEEK_DELAY = 300;
+            // 鼠标离开弹层或预览卡后等这么久才收起，期间进了卡片（或回到弹层）就留着
+            const HISTORY_PEEK_LEAVE_DELAY = 250;
+            // 离开弹层时正朝预览卡移动就多等一会儿：从靠下的行移向较矮的卡，要先经过两者以外的空白
+            const HISTORY_PEEK_AIM_LEAVE_DELAY = 600;
+            // 朝预览卡移动、路过别的行时先不切换；停下这么久（或偏离方向）再切到鼠标所在的行
+            const HISTORY_PEEK_AIM_DELAY = 150;
+            // 移动满这么多像素才判断一次方向
+            const HISTORY_PEEK_AIM_STEP = 20;
+            // 代码区滚到离底部不到这么多像素时追加下一批
+            const HISTORY_PEEK_MORE_PX = 400;
             const HISTORY_PEEK_MAX = 440;
             const HISTORY_PEEK_MIN = 300;
             const HISTORY_PEEK_GAP = 10;
@@ -4428,6 +4684,17 @@
                 hoverId: null,
                 peekId: null,
                 peekTimer: 0,
+                peekLeaveTimer: 0,
+                peekAimTimer: 0,
+                // 在预览卡里按下了鼠标（拖选文字）：移出卡片不收起，松开时再说
+                peekPressed: false,
+                peekRefreshing: false,
+                // 上一次按下是不是在历史里，见 closeHistoryIfOutside
+                pressedInside: false,
+                // 弹层里上一个鼠标位置，判断是不是朝预览卡移动；路过别的行时是上次判断方向的位置
+                pointer: null,
+                // 预览卡正在显示的全文：{ id, card, lines, shown }，lines 读完前为 null
+                peekFull: null,
                 sheetPeekId: null
             };
 
@@ -4531,17 +4798,20 @@
                 const settings = getText('historySettings');
                 const usage = ready ? `<span class="panel-info">${historyUsageText()}</span>` : '';
                 const gear = ready ? `<button class="h-icon-btn" type="button" data-act="view-settings" aria-label="${settings}" title="${settings}">${historyIcon('settings')}</button>` : '';
-                return `<div class="h-head"><span class="h-head-title" id="historyTitle">${getText('historyTitle')}</span>${usage}<span class="h-spacer"></span>${gear}${done}</div>`;
+                // 有记录时在齿轮左边放清空；点了先在标题栏下面确认（设置页底部的入口照旧）
+                const clearAll = getText('historyClearAll');
+                const trash = ready && historyState.entries.length
+                    ? `<button class="h-icon-btn is-danger" type="button" data-act="ask-clear" aria-label="${clearAll}" title="${clearAll}">${historyIcon('trash')}</button>`
+                    : '';
+                return `<div class="h-head"><span class="h-head-title" id="historyTitle">${getText('historyTitle')}</span>${usage}<span class="h-spacer"></span>${trash}${gear}${done}</div>`;
             }
 
             function historyRowHTML(entry, now) {
                 const id = escapeHtml(entry.id);
-                const big = entry.size >= HISTORY_BIG_BYTES;
                 const parts = historyTimeParts(entry.lastUsedAt, now, getLang());
                 const time = parts.day === 'earlier' ? parts.date : parts.time;
                 const sheet = historyState.mode === 'sheet';
-                const bigTitle = big ? ` title="${escapeHtml(getText('historyBigWarn'))}"` : '';
-                const size = `<span class="h-size${big ? ' is-big' : ''}"${bigTitle}>${formatHistorySize(entry.size)}</span>`;
+                const size = `<span>${formatHistorySize(entry.size)}</span>`;
                 const current = isCurrentHistoryEntry(entry) ? `<span class="h-cur">${getText('historyCurrent')}</span>` : '';
                 const meta = `<span class="h-meta"><span>${escapeHtml(historyKindText(entry))}</span><i>·</i>${size}${sheet ? `<i>·</i><span>${time}</span>` : ''}${current}</span>`;
                 let right = sheet ? '' : `<span class="h-time">${time}</span>`;
@@ -4604,7 +4874,10 @@
                 const banner = off
                     ? `<div class="h-banner">${historyIcon('history-off')}<span>${getText('historyOffBanner')}</span><button class="h-link" type="button" data-act="toggle-auto">${getText('historyTurnOn')}</button></div>`
                     : '';
-                return banner + historyListHTML();
+                const confirm = historyState.confirm && historyState.confirm.kind === 'clear'
+                    ? `<div class="h-list-confirm">${historyConfirmHTML(historyCountText('historyConfirmTitle', historyState.entries.length), getText('historyConfirmDesc'), 'do-clear', getText('historyConfirmClear'))}</div>`
+                    : '';
+                return confirm + banner + historyListHTML();
             }
 
             function historyConfirmHTML(title, desc, okAct, okText) {
@@ -4654,12 +4927,17 @@
                     + `<span>${exported ? fillTemplate(getText('historyFootExported'), { when: exported }) : getText('historyNeverExported')}</span></div>`;
             }
 
-            // 重画整块：保留滚动位置，焦点原来在哪个按钮上就回到重画后的同一个按钮（找不到时交给 fallbackFocus）
+            // 重画整块：保留滚动位置，焦点原来在哪个按钮上就回到重画后的同一个按钮（找不到时交给 fallbackFocus）。
+            // 预览卡跟着重画：同一条记录只换标题和底部，代码区（已读的全文、滚动位置）原样留着
             function renderHistory(fallbackFocus) {
                 if (!historyState.open) {
                     return;
                 }
                 const container = historyContainer();
+                // 列表在别的标签页里被清空了：标题栏的清空确认没东西可清，不再显示
+                if (historyState.view === 'list' && historyState.confirm && historyState.confirm.kind === 'clear' && !historyState.entries.length) {
+                    historyState.confirm = null;
+                }
                 const scroller = container.querySelector('.h-list, .h-set');
                 const scroll = scroller ? { kind: scroller.className, top: scroller.scrollTop } : null;
                 const active = container.contains(document.activeElement) ? document.activeElement : null;
@@ -4680,6 +4958,7 @@
                 if (historyState.peekId) {
                     showHistoryPeek(historyState.peekId);
                 }
+                // 那条记录已经不在时，renderHistorySheetPeek 会收起预览卡、把焦点还给 ⋯
                 if (historyState.sheetPeekId) {
                     renderHistorySheetPeek();
                 }
@@ -4773,12 +5052,14 @@
                     return;
                 }
                 const restoreFocus = (!options || options.restoreFocus !== false)
-                    && (historyPop.contains(document.activeElement) || historySheetLayer.contains(document.activeElement) || historyPeekLayer.contains(document.activeElement));
+                    && [historyPop, historyPeek, historySheetLayer, historyPeekLayer].some(element => element.contains(document.activeElement));
                 historyState.open = false;
                 historyState.confirm = null;
                 clearTimeout(historyState.peekTimer);
+                cancelHistoryPeekLeave();
                 showHistoryPeek(null);
                 historyState.hoverId = null;
+                historyState.peekPressed = false;
                 closeHistorySheetPeek({ restoreFocus: false });
                 historyPop.hidden = true;
                 historySheetLayer.hidden = true;
@@ -4790,52 +5071,104 @@
                 }
             }
 
-            // 桌面的悬停预览卡：只换卡和行的悬停样式，不重画整块，免得丢掉键盘焦点和列表的滚动位置
+            // 桌面的悬停预览卡：只换卡和行的悬停样式，不重画整块，免得丢掉键盘焦点和列表的滚动位置。
+            // 确认清空时不显示
             function historyPeekEnabled() {
-                return historyState.open && historyState.mode === 'pop' && historyState.view === 'list' && canHoverHistory();
+                return historyState.open && historyState.mode === 'pop' && historyState.view === 'list' && !historyState.confirm && canHoverHistory();
             }
 
             function historyPeekHeadHTML(entry, extra) {
-                const big = entry.size >= HISTORY_BIG_BYTES;
                 return `<div class="h-peek-head"><span class="h-type" aria-hidden="true">${historyKindMark(entry)}</span>`
                     + `<span class="h-peek-titles"><span class="h-peek-title">${escapeHtml(historyWhenLabel(entry.lastUsedAt))}</span>`
-                    + `<span class="h-peek-meta"><span>${escapeHtml(historyKindText(entry))}</span><i>·</i><span class="h-size${big ? ' is-big' : ''}">${formatHistorySize(entry.size)}</span></span></span>${extra}</div>`;
+                    + `<span class="h-peek-meta"><span>${escapeHtml(historyKindText(entry))}</span><i>·</i><span>${formatHistorySize(entry.size)}</span></span></span>${extra}</div>`;
             }
 
-            // 前 20 行带行号和高亮；不折行，长行在右边淡出
+            // 代码区的行：带行号和高亮，from 是第一行的下标
+            function historyPeekRowsHTML(lines, from) {
+                return lines.map((line, i) => `<span class="ln" data-n="${from + i + 1}"></span>${highlightJSONText(String(line), false)}`).join('\n');
+            }
+
+            // 全文的一批行自成一组，和结果区一样屏幕外的组不排版：都放进同一块文字里的话，每追加一批都要把前面的行重排一遍。
+            // 不折行，高度就是行数乘行高；宽度记住画出来时的，横向滚动的范围不会因为长行滚出去而缩回来
+            function historyPeekBatchHTML(lines, from) {
+                return `<div class="ln-group" style="contain-intrinsic-size:auto 0px auto ${lines.length * HISTORY_PEEK_LINE_HEIGHT}px">${historyPeekRowsHTML(lines, from)}</div>`;
+            }
+
+            // 先放存好的前 20 行；行号栏按总行数留宽，读完全文后不用变宽。不折行，上下左右都能滚
             function historyPeekCodeHTML(entry) {
                 const head = Array.isArray(entry.head) ? entry.head : [];
-                const digits = Math.max(2, String(head.length).length);
-                const body = head.map((line, i) => `<span class="ln" data-n="${i + 1}"></span>${highlightJSONText(String(line), false)}`).join('\n');
-                return `<div class="h-peek-code"><pre class="CodeContainer has-ln" style="--ln-digits:${digits}">${body}</pre></div>`;
+                const digits = Math.max(2, String(Math.max(head.length, entry.lines || 0)).length);
+                return `<div class="h-peek-code"><pre class="CodeContainer has-ln" style="--ln-digits:${digits}">${historyPeekRowsHTML(head, 0)}</pre></div>`;
             }
 
-            function historyPeekLinesText(entry) {
+            function historyPeekShowsFull(card, entry) {
+                const full = historyState.peekFull;
+                return !!(full && full.card === card && full.id === entry.id && full.lines);
+            }
+
+            // 只显示了一部分时是「前 20 行 · 共 n 行」，全文能滚着看以后是「共 n 行」
+            function historyPeekLinesText(card, entry) {
                 const shown = Array.isArray(entry.head) ? entry.head.length : 0;
-                return entry.lines > shown
+                return entry.lines > shown && !historyPeekShowsFull(card, entry)
                     ? historyCountText('historyPeekHead', entry.lines, { head: shown })
                     : historyCountText('historyPeekAll', entry.lines);
+            }
+
+            function historyPeekFootHTML(entry) {
+                return `<div class="h-peek-foot"><span class="h-peek-lines">${historyPeekLinesText(historyPeek, entry)}</span>`
+                    + `<button class="btn" type="button" data-act="load" data-id="${escapeHtml(entry.id)}">${historyIcon('load')}<span>${getText('historyLoad')}</span></button></div>`;
+            }
+
+            // 同一条记录重画卡片：代码区原样留着，按 parts（[选择器, 新的 HTML]）换掉其余部分。
+            // 焦点在被换掉的按钮上时回到新的同一个按钮
+            function refreshHistoryPeekParts(card, parts) {
+                const active = card.contains(document.activeElement) ? document.activeElement : null;
+                // 换掉焦点所在的按钮时浏览器可能报 focusout，这时不当作焦点离开
+                historyState.peekRefreshing = true;
+                parts.forEach(([selector, html]) => {
+                    const old = card.querySelector(selector);
+                    if (old) {
+                        old.insertAdjacentHTML('beforebegin', html);
+                        old.remove();
+                    }
+                });
+                if (active && !active.isConnected) {
+                    const target = active.dataset.act && card.querySelector(`[data-act="${active.dataset.act}"]`);
+                    (target || card).focus({ preventScroll: true });
+                }
+                historyState.peekRefreshing = false;
             }
 
             function showHistoryPeek(id) {
                 const entry = id ? historyState.entries.find(item => item.id === id) : null;
                 const usable = entry && historyPeekEnabled();
                 historyState.peekId = usable ? id : null;
+                clearTimeout(historyState.peekAimTimer);
                 historyPop.querySelectorAll('.h-row.is-hover').forEach(row => row.classList.remove('is-hover'));
                 if (!usable) {
+                    cancelHistoryPeekLeave();
+                    releaseHistoryPeekFull(historyPeek);
                     historyPeek.hidden = true;
                     historyPeek.innerHTML = '';
+                    delete historyPeek.dataset.id;
                     return;
                 }
                 const row = historyPop.querySelector(`.h-row[data-id="${CSS.escape(id)}"]`);
                 if (row) {
                     row.classList.add('is-hover');
                 }
-                const tail = entry.size >= HISTORY_BIG_BYTES
-                    ? `<span class="is-warn">${getText('historyBigWarn')}</span>`
-                    : `<span>${getText('historyPeekClick')}</span>`;
-                historyPeek.innerHTML = historyPeekHeadHTML(entry, '') + historyPeekCodeHTML(entry)
-                    + `<div class="h-peek-foot"><span>${historyPeekLinesText(entry)}</span>${tail}</div>`;
+                historyPeek.setAttribute('aria-label', getText('historyPreview'));
+                if (historyPeek.dataset.id === id && historyPeek.querySelector('.h-peek-code')) {
+                    refreshHistoryPeekParts(historyPeek, [['.h-peek-head', historyPeekHeadHTML(entry, '')], ['.h-peek-foot', historyPeekFootHTML(entry)]]);
+                } else {
+                    releaseHistoryPeekFull(historyPeek);
+                    historyPeek.dataset.id = id;
+                    historyPeek.innerHTML = historyPeekHeadHTML(entry, '') + historyPeekCodeHTML(entry) + historyPeekFootHTML(entry);
+                    // 鼠标停在卡片里用 ↑↓ 换了记录：卡片还是同一个元素，不会再有 mouseenter，这里接着读全文
+                    if (historyPeek.matches(':hover')) {
+                        loadHistoryPeekFull(historyPeek, entry);
+                    }
+                }
                 placeHistoryPeek();
             }
 
@@ -4849,7 +5182,64 @@
                 historyPeek.style.setProperty('--peek-w', `${Math.min(HISTORY_PEEK_MAX, Math.max(HISTORY_PEEK_MIN, room))}px`);
             }
 
-            // 不能悬停的设备：⋯ 从底部弹出同样内容的卡，下面是载入、复制、删除
+            // ---- 预览卡的全文 ----
+
+            // 鼠标移进卡片（iPhone 打开卡片）后，存好的前 20 行不全时读原文，按行取全文；先放第一批，滚到接近底部再追加。
+            // 读是异步的：读完时卡片已换成别的记录或已收起就丢掉；读不出来、记录已不存在时保留前 20 行，不提示
+            function loadHistoryPeekFull(card, entry) {
+                const current = historyState.peekFull;
+                if (!isHistoryHeadPartial(entry) || (current && current.card === card && current.id === entry.id)) {
+                    return;
+                }
+                const full = { id: entry.id, card, lines: null, shown: 0 };
+                historyState.peekFull = full;
+                readHistoryContent(entry.id).then(content => {
+                    const pre = card.querySelector('.h-peek-code pre');
+                    if (historyState.peekFull !== full || card.dataset.id !== entry.id || !pre) {
+                        return;
+                    }
+                    if (typeof content !== 'string') {
+                        throw new Error('history-missing');
+                    }
+                    full.lines = historyPeekLines(parseJSONInput(content));
+                    // 前 20 行换成同样规则的内容（每行最多 2000 个字符）；行高不变，滚动位置照旧
+                    full.shown = Math.min(full.lines.length, HISTORY_PEEK_BATCH);
+                    pre.innerHTML = historyPeekBatchHTML(full.lines.slice(0, full.shown), 0);
+                    const lines = card.querySelector('.h-peek-lines');
+                    if (lines) {
+                        lines.textContent = historyPeekLinesText(card, entry);
+                    }
+                    fillHistoryPeekCode(card);
+                }).catch(() => {
+                    if (historyState.peekFull === full) {
+                        historyState.peekFull = null;
+                    }
+                });
+            }
+
+            // 卡片收起或换成别的记录时放掉全文
+            function releaseHistoryPeekFull(card) {
+                if (historyState.peekFull && historyState.peekFull.card === card) {
+                    historyState.peekFull = null;
+                }
+            }
+
+            // 代码区滚到接近底部时追加下一批
+            function fillHistoryPeekCode(card) {
+                const full = historyState.peekFull;
+                const code = card.querySelector('.h-peek-code');
+                if (!full || full.card !== card || !full.lines || !code || full.shown >= full.lines.length) {
+                    return;
+                }
+                if (code.scrollTop + code.clientHeight < code.scrollHeight - HISTORY_PEEK_MORE_PX) {
+                    return;
+                }
+                const end = Math.min(full.lines.length, full.shown + HISTORY_PEEK_BATCH);
+                code.querySelector('pre').insertAdjacentHTML('beforeend', historyPeekBatchHTML(full.lines.slice(full.shown, end), full.shown));
+                full.shown = end;
+            }
+
+            // 不能悬停的设备：⋯ 从底部弹出同样内容的卡，下面是载入、复制、删除。打开后就读全文
             function renderHistorySheetPeek() {
                 const entry = historyState.entries.find(item => item.id === historyState.sheetPeekId);
                 if (!entry) {
@@ -4858,15 +5248,20 @@
                 }
                 const id = escapeHtml(entry.id);
                 const close = getText('historyClose');
-                const warn = entry.size >= HISTORY_BIG_BYTES ? `<span class="is-warn">${getText('historyBigWarn')}</span>` : '';
-                historyPeekSheet.setAttribute('aria-label', getText('historyPreview'));
-                historyPeekSheet.innerHTML = '<div class="h-grabber"></div>'
-                    + historyPeekHeadHTML(entry, `<button class="h-icon-btn" type="button" data-act="peek-close" aria-label="${close}" title="${close}">${historyIcon('x')}</button>`)
-                    + `<div class="h-peek-body">${historyPeekCodeHTML(entry)}<div class="h-peek-note"><span>${historyPeekLinesText(entry)}</span>${warn}</div></div>`
-                    + '<div class="h-peek-acts">'
+                const head = historyPeekHeadHTML(entry, `<button class="h-icon-btn" type="button" data-act="peek-close" aria-label="${close}" title="${close}">${historyIcon('x')}</button>`);
+                const note = `<div class="h-peek-note"><span class="h-peek-lines">${historyPeekLinesText(historyPeekSheet, entry)}</span></div>`;
+                const acts = '<div class="h-peek-acts">'
                     + `<button class="btn btn-primary" type="button" data-act="load" data-id="${id}">${historyIcon('load')}<span>${getText('historyLoad')}</span></button>`
                     + `<button class="btn" type="button" data-act="copy" data-id="${id}">${historyIcon('copy')}<span>${getText('historyCopy')}</span></button>`
                     + `<button class="btn btn-danger-hover h-danger" type="button" data-act="delete" data-id="${id}">${historyIcon('trash')}<span>${getText('historyDelete')}</span></button></div>`;
+                historyPeekSheet.setAttribute('aria-label', getText('historyPreview'));
+                if (historyPeekSheet.dataset.id === entry.id && historyPeekSheet.querySelector('.h-peek-code')) {
+                    refreshHistoryPeekParts(historyPeekSheet, [['.h-peek-head', head], ['.h-peek-note', note], ['.h-peek-acts', acts]]);
+                    return;
+                }
+                releaseHistoryPeekFull(historyPeekSheet);
+                historyPeekSheet.dataset.id = entry.id;
+                historyPeekSheet.innerHTML = '<div class="h-grabber"></div>' + head + `<div class="h-peek-body">${historyPeekCodeHTML(entry)}${note}</div>` + acts;
             }
 
             function syncHistoryMoreButtons() {
@@ -4888,6 +5283,7 @@
                 if (close) {
                     close.focus({ preventScroll: true });
                 }
+                loadHistoryPeekFull(historyPeekSheet, historyState.entries.find(item => item.id === id));
             }
 
             function closeHistorySheetPeek(options) {
@@ -4897,8 +5293,10 @@
                 }
                 const restoreFocus = (!options || options.restoreFocus !== false) && historyPeekLayer.contains(document.activeElement);
                 historyState.sheetPeekId = null;
+                releaseHistoryPeekFull(historyPeekSheet);
                 historyPeekLayer.hidden = true;
                 historyPeekSheet.innerHTML = '';
+                delete historyPeekSheet.dataset.id;
                 syncHistoryMoreButtons();
                 if (restoreFocus) {
                     const more = historyContainer().querySelector(`[data-act="more"][data-id="${CSS.escape(id)}"]`);
@@ -4908,20 +5306,32 @@
 
             // ---- 载入、复制、删除 ----
 
-            // 载入前的输入和结果：撤销时原样放回，报错标记按当前语言重画
+            // 载入前的输入和结果：撤销时原样放回，报错标记按当前语言重画。
+            // 结果区的节点整个移进 DocumentFragment（收起状态跟着节点走），连同它对应的数据一起存，
+            // 不用 innerHTML 来回序列化；之后结果区马上会被载入的内容重画
             function snapshotEditor() {
+                const output = document.getElementById('output');
+                const nodes = document.createDocumentFragment();
+                while (output.firstChild) {
+                    nodes.appendChild(output.firstChild);
+                }
+                const view = outputView;
+                outputView = null;
                 return {
                     input: document.getElementById('input').value,
-                    outputHTML: document.getElementById('output').innerHTML,
+                    output: nodes,
+                    view,
                     json: currentJSON,
                     error: activeJSONError
                 };
             }
 
+            // 存下的结果区是空的时候 fragment 也是空的，放回后 #output 仍是 :empty，空状态照常显示
             function restoreEditor(snapshot) {
                 document.getElementById('input').value = snapshot.input;
                 refreshInputEditor();
-                document.getElementById('output').innerHTML = snapshot.outputHTML;
+                document.getElementById('output').replaceChildren(snapshot.output);
+                outputView = snapshot.view;
                 currentJSON = snapshot.json;
                 if (snapshot.error) {
                     activeJSONError = snapshot.error;
@@ -4972,7 +5382,7 @@
                             }
                         });
                     };
-                    // 大记录格式化要几秒：先让弹层收起的这一帧画出来，再开始
+                    // 大记录格式化要几百毫秒：先让弹层收起的这一帧画出来再开始，免得点了以后弹层卡着不动
                     if (entry.size >= HISTORY_BIG_BYTES) {
                         requestAnimationFrame(() => setTimeout(apply, 0));
                     } else {
@@ -5230,14 +5640,27 @@
                             applyHistoryLimit(historyState.confirm.limit, historyState.confirm.drop);
                         }
                         break;
-                    case 'ask-clear':
+                    case 'ask-clear': {
+                        // 列表上方的确认块和预览卡会互相挡，确认期间不显示预览卡
                         historyState.confirm = { kind: 'clear' };
+                        historyState.hoverId = null;
+                        clearTimeout(historyState.peekTimer);
+                        showHistoryPeek(null);
                         renderHistory('[data-act="cancel-confirm"]');
+                        // 标题栏的清空按钮重画后还在，焦点会留在它上面；键盘用户要落到确认块的「取消」上
+                        const cancel = historyContainer().querySelector('[data-act="cancel-confirm"]');
+                        if (cancel && historyContainer().contains(document.activeElement)) {
+                            cancel.focus({ preventScroll: true });
+                        }
                         break;
-                    case 'cancel-confirm':
+                    }
+                    case 'cancel-confirm': {
+                        // 取消清空回到清空按钮（列表的标题栏或设置页底部）；取消改条数时设置页同样回到清空按钮那一块
+                        const kind = historyState.confirm && historyState.confirm.kind;
                         historyState.confirm = null;
-                        renderHistory(historyState.view === 'settings' ? '[data-act="ask-clear"]' : null);
+                        renderHistory(historyState.view === 'settings' || kind === 'clear' ? '[data-act="ask-clear"]' : null);
                         break;
+                    }
                     case 'do-clear':
                         clearHistory();
                         break;
@@ -5284,13 +5707,15 @@
                 return false;
             }
 
-            // 点在历史以外的地方就收起弹层（底部面板有遮罩，点遮罩收起）。点提示里的「撤销」不收起
+            // 点在历史以外的地方就收起弹层（底部面板有遮罩，点遮罩收起）。点提示里的「撤销」不收起。
+            // 预览卡在 #history-control 里，算历史的一部分。在里面按下、拖到外面松开（拖选文字）时，
+            // click 落在两者共同的祖先上，按按下的位置算，不收起
             function closeHistoryIfOutside(event) {
-                if (!historyState.open || historyState.mode !== 'pop') {
-                    return;
-                }
                 const target = event.target;
-                if (target.closest && (target.closest('#history-control') || target.closest('#history-peek-layer') || target.closest('.toast'))) {
+                const inside = !!(target.closest && (target.closest('#history-control') || target.closest('#history-peek-layer') || target.closest('.toast')));
+                const pressedInside = historyState.pressedInside;
+                historyState.pressedInside = event.type === 'pointerdown' && inside;
+                if (!historyState.open || historyState.mode !== 'pop' || inside || (event.type === 'click' && pressedInside)) {
                     return;
                 }
                 closeHistory();
@@ -5318,33 +5743,72 @@
                 }
             });
 
-            [historyPop, historySheetLayer, historyPeekLayer].forEach(element => {
+            [historyPop, historyPeek, historySheetLayer, historyPeekLayer].forEach(element => {
                 element.addEventListener('click', onHistoryClick);
                 element.addEventListener('keydown', onHistoryKeydown);
             });
 
-            // 悬停预览：第一次停约 300 毫秒才出现，鼠标划过列表不闪；出来以后换到别的行立刻切换，离开弹层就收起
-            historyPop.addEventListener('mouseover', event => {
-                if (!historyPeekEnabled()) {
+            // 悬停预览：第一次停约 300 毫秒才出现，鼠标划过列表不闪；出来以后换到别的行立刻切换。
+            // 正朝预览卡移动时路过别的行先不换，停下或偏离方向再换，免得斜着移向卡片时卡片被换掉。
+            // 停下以后不再有 mousemove，所以要计时兜底。按着鼠标（在卡里拖选文字）时不切换
+            function onHistoryPointer(event) {
+                if (!historyPeekEnabled() || isHistoryPeekHeld(event)) {
                     return;
                 }
+                const point = { x: event.clientX, y: event.clientY };
+                const prev = historyState.pointer;
+                historyState.pointer = point;
+                const moved = !prev || prev.x !== point.x || prev.y !== point.y;
                 const row = event.target.closest('.h-row');
-                if (!row || historyState.hoverId === row.dataset.id) {
+                if (!row) {
                     return;
                 }
                 const id = row.dataset.id;
-                historyState.hoverId = id;
-                clearTimeout(historyState.peekTimer);
-                if (historyState.peekId) {
-                    showHistoryPeek(id);
+                const wasHover = historyState.hoverId;
+                // 进入一行时 mouseover、mousemove 在同一位置各来一次，第二次不算停下；
+                // 鼠标没动而行换了（列表滚动、重画）才按停下处理
+                if (!moved && wasHover === id) {
                     return;
                 }
+                historyState.hoverId = id;
+                if (historyState.peekId) {
+                    cancelHistoryPeekLeave();
+                    clearTimeout(historyState.peekAimTimer);
+                    if (id === historyState.peekId) {
+                        return;
+                    }
+                    const card = historyPeek.hidden ? null : historyPeek.getBoundingClientRect();
+                    // 坐标是整数，慢慢移动时两次事件只差一两个像素，看不准方向：移动满一段再判断，没满时留着上次判断的位置
+                    const near = moved && prev && Math.hypot(point.x - prev.x, point.y - prev.y) < HISTORY_PEEK_AIM_STEP;
+                    const aiming = moved && prev && card && (near || isHistoryAimingAtCard(point, prev, card));
+                    if (!aiming) {
+                        showHistoryPeek(id);
+                        return;
+                    }
+                    if (near) {
+                        historyState.pointer = prev;
+                    }
+                    historyState.peekAimTimer = setTimeout(() => {
+                        if (historyPeekEnabled() && !historyState.peekPressed && historyState.hoverId === id) {
+                            historyState.pointer = point;
+                            showHistoryPeek(id);
+                        }
+                    }, HISTORY_PEEK_AIM_DELAY);
+                    return;
+                }
+                if (wasHover === id) {
+                    return;
+                }
+                clearTimeout(historyState.peekTimer);
                 historyState.peekTimer = setTimeout(() => {
                     if (historyPeekEnabled() && historyState.hoverId === id) {
                         showHistoryPeek(id);
                     }
                 }, HISTORY_PEEK_DELAY);
-            });
+            }
+
+            historyPop.addEventListener('mouseover', onHistoryPointer);
+            historyPop.addEventListener('mousemove', onHistoryPointer);
 
             historyPop.addEventListener('mouseout', event => {
                 if (!historyPeekEnabled()) {
@@ -5361,10 +5825,87 @@
                     }
                     return;
                 }
+                const prev = historyState.pointer;
                 historyState.hoverId = null;
+                historyState.pointer = null;
                 clearTimeout(historyState.peekTimer);
-                showHistoryPeek(null);
+                // 直接进了卡片（或按着鼠标拖出去）时卡留着；移到外面先等一会儿，路过空隙进卡片的就不收
+                if (historyState.peekId && !isHistoryPeekHeld(event) && !(to && historyPeek.contains(to))) {
+                    const point = { x: event.clientX, y: event.clientY };
+                    // 要经过大片空白的只有从下面往上去卡片；判断方向时底边放宽过，不看上下会把从底边附近往左下离开也算进来
+                    const aiming = prev && point.y < prev.y && !historyPeek.hidden
+                        && isHistoryAimingAtCard(point, prev, historyPeek.getBoundingClientRect());
+                    scheduleHistoryPeekLeave(aiming ? HISTORY_PEEK_AIM_LEAVE_DELAY : HISTORY_PEEK_LEAVE_DELAY);
+                }
             });
+
+            // 左键是不是还在卡里按着。按住时切走窗口或标签页再松开，页面可能收不到松开；回来后左键没按着就当作已经松开
+            function isHistoryPeekHeld(event) {
+                if (!(event.buttons & 1)) {
+                    historyState.peekPressed = false;
+                }
+                return historyState.peekPressed;
+            }
+
+            function scheduleHistoryPeekLeave(delay = HISTORY_PEEK_LEAVE_DELAY) {
+                clearTimeout(historyState.peekLeaveTimer);
+                historyState.peekLeaveTimer = setTimeout(() => {
+                    historyState.peekLeaveTimer = 0;
+                    if (historyState.peekPressed || historyPeek.matches(':hover') || historyPop.matches(':hover')) {
+                        return;
+                    }
+                    historyState.hoverId = null;
+                    showHistoryPeek(null);
+                }, delay);
+            }
+
+            function cancelHistoryPeekLeave() {
+                clearTimeout(historyState.peekLeaveTimer);
+                historyState.peekLeaveTimer = 0;
+            }
+
+            // 进了卡片就留着，同时开始读全文；从卡片回到弹层时不拿进卡片前的位置判断方向
+            historyPeek.addEventListener('mouseenter', () => {
+                cancelHistoryPeekLeave();
+                clearTimeout(historyState.peekAimTimer);
+                historyState.pointer = null;
+                const entry = historyState.peekId && historyState.entries.find(item => item.id === historyState.peekId);
+                if (entry && historyPeekEnabled()) {
+                    loadHistoryPeekFull(historyPeek, entry);
+                }
+            });
+
+            historyPeek.addEventListener('mouseleave', event => {
+                const to = event.relatedTarget;
+                if (!historyState.peekId || isHistoryPeekHeld(event) || (to && historyPop.contains(to))) {
+                    return;
+                }
+                scheduleHistoryPeekLeave();
+            });
+
+            // 在卡里按下鼠标（拖选文字、按住滚动条）到松开之间，移出卡片不收起、路过的行不切换；松开时已不在历史上就照常等一会儿收起。
+            // 只认左键：macOS 上右键、Ctrl 加点击会弹出系统菜单，页面收不到松开，记成按着就一直不收起、不切换
+            historyPeek.addEventListener('pointerdown', event => {
+                if (event.button !== 0 || event.ctrlKey) {
+                    return;
+                }
+                historyState.peekPressed = true;
+                cancelHistoryPeekLeave();
+            });
+
+            ['pointerup', 'pointercancel'].forEach(type => document.addEventListener(type, () => {
+                if (!historyState.peekPressed) {
+                    return;
+                }
+                historyState.peekPressed = false;
+                if (historyState.peekId && !historyPeek.matches(':hover') && !historyPop.matches(':hover')) {
+                    scheduleHistoryPeekLeave();
+                }
+            }, true));
+
+            // 滚到接近底部时追加下一批
+            historyPeek.addEventListener('scroll', () => fillHistoryPeekCode(historyPeek), true);
+            historyPeekSheet.addEventListener('scroll', () => fillHistoryPeekCode(historyPeekSheet), true);
 
             // 键盘移到一行时同样显示预览卡（只认键盘带来的焦点，鼠标点击不算）
             historyPop.addEventListener('focusin', event => {
@@ -5374,12 +5915,15 @@
                 }
             });
 
-            historyPop.addEventListener('focusout', event => {
-                if (!historyPeekEnabled() || (event.relatedTarget && historyPop.contains(event.relatedTarget)) || historyPop.matches(':hover')) {
+            // 焦点离开弹层和预览卡（两者算一体）、鼠标也不在上面时收起卡片
+            [historyPop, historyPeek].forEach(element => element.addEventListener('focusout', event => {
+                const to = event.relatedTarget;
+                if (!historyPeekEnabled() || historyState.peekRefreshing || (to && (historyPop.contains(to) || historyPeek.contains(to)))
+                    || historyPop.matches(':hover') || historyPeek.matches(':hover')) {
                     return;
                 }
                 showHistoryPeek(null);
-            });
+            }));
 
             historyFileInput.addEventListener('change', () => {
                 const file = historyFileInput.files && historyFileInput.files[0];
@@ -5422,6 +5966,14 @@
                 syncHistoryTrigger();
                 renderHistory();
                 refreshHistoryIfOpen();
+            });
+
+            // 开着列表切到别的标签页或应用，回来时可能已经过了午夜：按当下的日期重画，「今天」「昨天」的分组和时间写法跟着更新。
+            // 只用缓存的列表重画，不重读库；没打开时 renderHistory 直接返回
+            document.addEventListener('visibilitychange', () => {
+                if (document.visibilityState === 'visible') {
+                    renderHistory();
+                }
             });
 
             function refreshHistoryLanguage() {
@@ -6025,8 +6577,6 @@
                     historyDelete: '删除',
                     historyPeekHead: '前 {head} 行 · 共 {n} 行',
                     historyPeekAll: '共 {n} 行',
-                    historyPeekClick: '点一下载入',
-                    historyBigWarn: '较大，载入要几秒',
                     historyOffBanner: '自动记录已关闭，新的 JSON 不会记下来',
                     historyTurnOn: '开启',
                     historyEmptyTitle: '还没有记录',
@@ -6189,8 +6739,6 @@
                     historyPeekHead: 'First {head} of {n} lines',
                     historyPeekAll: '{n} lines',
                     historyPeekAllOne: '{n} line',
-                    historyPeekClick: 'Click to load',
-                    historyBigWarn: 'Large: loading takes a few seconds',
                     historyOffBanner: 'Auto-save is off. New JSON won’t be saved.',
                     historyTurnOn: 'Turn on',
                     historyEmptyTitle: 'No history yet',
