@@ -632,14 +632,15 @@
         }
 
         /* 两栏等宽时，结果区工具栏（两侧里较宽的一个）一行放不下，两侧就同时按组拆成两行，输入区和结果区的顶边保持对齐。
-           阈值 = 结果区工具栏单行宽度（macOS 系统字体实测）+ 2px 余量：中文 416.5 + 内边距 24 = 440.5，英文 500 + 24 = 524 */
-        @container panel (width < 443px) {
+           阈值 = 结果区工具栏单行宽度（macOS 系统字体实测，2026-12-17 加「导入…」「导出」后重量）+ 2px 余量：
+           中文 491.5 + 内边距 24 = 515.5，英文 589.9 + 24 = 613.9 */
+        @container panel (width < 518px) {
             :root[lang="zh-CN"] .toolbar-group {
                 flex-basis: 100%;
             }
         }
 
-        @container panel (width < 526px) {
+        @container panel (width < 616px) {
             :root[lang="en"] .toolbar-group {
                 flex-basis: 100%;
             }
@@ -862,6 +863,43 @@
         #input::placeholder {
             color: var(--text-3);
             opacity: 1;
+        }
+
+        /* 文件拖到输入区上方时盖在输入框上的提示（脚本给 .input-editor 加 is-dropping）。不接收鼠标，拖放事件照旧落在输入框上；
+           底色不透明，盖住占位文字和已有内容 */
+        .drop-hint {
+            position: absolute;
+            inset: 8px;
+            z-index: 2;
+            display: none;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            gap: 6px;
+            padding: 12px;
+            border: 2px dashed color-mix(in srgb, var(--accent) 65%, transparent);
+            border-radius: 12px;
+            background: color-mix(in srgb, var(--accent) 7%, var(--input-bg));
+            color: var(--accent);
+            font-size: 14px;
+            font-weight: 620;
+            text-align: center;
+            pointer-events: none;
+        }
+
+        .drop-hint .inline-icon {
+            width: 24px;
+            height: 24px;
+        }
+
+        .drop-hint small {
+            color: var(--text-3);
+            font-size: 12px;
+            font-weight: 500;
+        }
+
+        .input-editor.is-dropping .drop-hint {
+            display: flex;
         }
 
         .input-backdrop {
@@ -2269,6 +2307,7 @@
             <circle cx="12" cy="12" r="1.2"></circle>
             <circle cx="19" cy="12" r="1.2"></circle>
         </symbol>
+        <!-- 按页面的视角用：导入（文件进到页面里）用 icon-download 箭头朝下进托盘，导出（从页面里出去）用 icon-upload 箭头朝上出托盘 -->
         <symbol id="icon-download" viewBox="0 0 24 24">
             <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
             <path d="m7 10 5 5 5-5"></path>
@@ -2370,6 +2409,8 @@
                         <button type="button" class="btn" id="btnValidate" onclick="validateJSON()"><svg class="inline-icon" aria-hidden="true"><use href="#icon-check"></use></svg><span data-i18n="btnValidate">验证</span></button>
                     </div>
                     <div class="toolbar-group">
+                        <button type="button" class="btn" id="btnImport" onclick="chooseInputFile()"><svg class="inline-icon" aria-hidden="true"><use href="#icon-download"></use></svg><span data-i18n="btnImport">导入…</span></button>
+                        <input type="file" id="input-file" accept="application/json,.json,text/plain,.txt" hidden>
                         <button type="button" class="btn" id="btnCopyInput" onclick="copyInput()"><svg class="inline-icon" aria-hidden="true"><use href="#icon-copy"></use></svg><span data-i18n="btnCopyInput">复制</span></button>
                         <button type="button" class="btn btn-danger-hover" id="btnClearInput" onclick="clearInput()"><svg class="inline-icon" aria-hidden="true"><use href="#icon-trash"></use></svg><span data-i18n="btnClearInput">清空</span></button>
                     </div>
@@ -2378,6 +2419,7 @@
                     <!-- 镜像层按 pre-wrap 排版，标签之间留空白会被当成文字排出额外的行，所以写在同一行；inert 让浏览器的页内查找跳过这份透明的副本 -->
                     <div class="input-backdrop" id="inputBackdrop" aria-hidden="true" inert><div id="inputBackdropRows"></div><div class="bd-numbers" id="inputLineNumbers"></div></div>
                     <textarea id="input" placeholder="在此粘贴需要格式化的 JSON..." spellcheck="false" oninput="updateInputInfo()"></textarea>
+                    <div class="drop-hint" aria-hidden="true"><svg class="inline-icon"><use href="#icon-download"></use></svg><span data-i18n="dropHint">松开以导入文件</span><small data-i18n="dropHintSub">.json 或 .txt，10 MB 以内</small></div>
                 </div>
             </section>
 
@@ -2415,6 +2457,7 @@
                     </div>
                     <div class="toolbar-group">
                         <button type="button" class="btn" id="btnCopyOutput" onclick="copyOutput()"><svg class="inline-icon" aria-hidden="true"><use href="#icon-copy"></use></svg><span data-i18n="btnCopyOutput">复制</span></button>
+                        <button type="button" class="btn" id="btnExport" onclick="exportOutput()"><svg class="inline-icon" aria-hidden="true"><use href="#icon-upload"></use></svg><span data-i18n="btnExport">导出</span></button>
                         <button type="button" class="btn btn-danger-hover" id="btnClearOutput" onclick="clearOutput()"><svg class="inline-icon" aria-hidden="true"><use href="#icon-trash"></use></svg><span data-i18n="btnClearOutput">清空</span></button>
                     </div>
                 </div>
@@ -2917,9 +2960,22 @@
             const OUTPUT_GROUP_LINES = 200;
 
             // 结果区当前显示的是什么：value 是显示的值，compact 为 true 时显示的是压缩后的一行，indent 是格式化用的缩进；
-            // chars、lines 是显示文本的字符数、行数，渲染时算好；nodes 按序号存各个可折叠节点的值，局部复制按图标上的序号取。
+            // chars、lines 是显示文本的字符数、行数，渲染时算好；nodes 按序号存各个可折叠节点的值，局部复制按图标上的序号取；
+            // source 是导入的文件名（结果由刚导入、没改过的输入得出时才有，导出时用来起文件名），其余情况为 null。
             // 结果区空着、是报错面板时为 null。不能拿 currentJSON 代替：压缩不改 currentJSON
             let outputView = null;
+
+            // 最近一次导入的文件名和读进输入框后的内容（{ name, text }），没有导入过、导入后又手动改过输入时为 null
+            let importedInput = null;
+
+            // 格式化、压缩时输入框的内容和导入时一字不差，结果才记上原文件名；不一致就不再留着（内容最大有 10 MB）
+            function importedSourceName(rawInput) {
+                if (importedInput && importedInput.text === rawInput) {
+                    return importedInput.name;
+                }
+                importedInput = null;
+                return null;
+            }
 
             // 画出来过的组（浏览器记住了它的实际高度），和全部收起、全部展开后等着换成新元素的组，见 resetOutputGroupSizes
             const renderedOutputGroups = new WeakSet();
@@ -3067,28 +3123,28 @@
                     + `<div class="collapsible">${body}</div>${tail}<span class="ellipsis">...</span><span class="${brace}">${isArray ? ']' : '}'}</span>${comma}`;
             }
 
-            function showFormattedOutput(value, indent) {
+            function showFormattedOutput(value, indent, source) {
                 const rendered = renderFormattedHTML(value);
-                showOutput(rendered.html, { value, indent, compact: false, chars: rendered.chars, lines: rendered.lines, nodes: rendered.nodes });
+                showOutput(rendered.html, { value, indent, compact: false, chars: rendered.chars, lines: rendered.lines, nodes: rendered.nodes, source });
                 updateToggleButton();
                 updateOutputInfo();
             }
 
-            // options.record 为 false 时不记入历史（填示例、从历史载入）
+            // options.record 为 false 时不记入历史（填示例、从历史载入、导入文件）。格式化成功返回 true
             function formatJSON(options) {
                 const rawInput = document.getElementById('input').value;
                 const input = rawInput.trim();
 
                 if (!input) {
                     showToast(getText('toastInputEmpty'), 'error');
-                    return;
+                    return false;
                 }
 
                 clearJSONError();
                 try {
                     const indent = getIndent();
                     currentJSON = parseJSONInput(input);
-                    showFormattedOutput(currentJSON, indent);
+                    showFormattedOutput(currentJSON, indent, importedSourceName(rawInput));
                 } catch (e) {
                     showOutput('', null);
                     currentJSON = null;
@@ -3096,16 +3152,23 @@
                     reportJSONError(rawInput, e, 'panel');
                     updateOutputInfo();
                     updateToggleButton();
-                    return;
+                    return false;
                 }
                 if (!options || options.record !== false) {
                     scheduleHistoryRecord(input, currentJSON);
                 }
+                return true;
             }
 
+            // 压缩的结果里切缩进时显示的是上次格式化的 currentJSON。输入框和导入的文件逐字相同时，导入后没改过，
+            // currentJSON 就是导入时格式化出来的那份，沿用文件名；对不上就不带
             function onIndentChange() {
                 if (!currentJSON) return;
-                showFormattedOutput(currentJSON, getIndent());
+                let source = null;
+                if (outputView) {
+                    source = outputView.compact ? importedSourceName(document.getElementById('input').value) : outputView.source;
+                }
+                showFormattedOutput(currentJSON, getIndent(), source);
             }
 
             // 缩进分段控件：当前值存在隐藏的 #indent 里，getIndent() 照旧从它读取。
@@ -3296,7 +3359,7 @@
                 try {
                     parsed = parseJSONInput(input);
                     const compressed = JSON.stringify(parsed);
-                    showOutput(wrapCodeHTML(escapeHtml(compressed), 1), { value: parsed, indent: null, compact: true, chars: compressed.length, lines: 1, nodes: [] });
+                    showOutput(wrapCodeHTML(escapeHtml(compressed), 1), { value: parsed, indent: null, compact: true, chars: compressed.length, lines: 1, nodes: [], source: importedSourceName(rawInput) });
                     showToast(getText('toastCompressSuccess') + (input.length - compressed.length) + getText('toastCompressChars'), 'success');
                     updateOutputInfo();
                     updateToggleButton();
@@ -4621,12 +4684,23 @@
                     if (result.added && !historyPrefs.introShown) {
                         historyPrefs.introShown = true;
                         writeHistoryPref('intro-shown', '1');
-                        showToast(getText('historyIntro'), 'success', 6000);
+                        // 只有一个提示位：带「撤销」的提示（如刚导入的文件）还在时，说明接在它的文字后面，单独弹会把撤销顶掉
+                        const actionText = document.querySelector('.toast.has-action .toast-text');
+                        if (actionText) {
+                            actionText.textContent = fillTemplate(getText('historyIntroAppend'), { message: actionText.textContent, intro: getText('historyIntro') });
+                        } else {
+                            showToast(getText('historyIntro'), 'success', 6000);
+                        }
                     }
                     refreshHistoryIfOpen();
                     return result.added ? 'added' : 'bumped';
                 }, error => {
-                    reportHistoryError(error);
+                    // 同上，带「撤销」的提示还在时不弹失败提示，只记在控制台：撤销没了，导入前没格式化的内容就找不回来。下次记入再失败时照常提示
+                    if (document.querySelector('.toast.has-action')) {
+                        console.warn('历史记录保存失败', error);
+                    } else {
+                        reportHistoryError(error);
+                    }
                     return 'failed';
                 });
             }
@@ -4867,7 +4941,7 @@
                 }
                 const off = !historyPrefs.enabled;
                 if (!historyState.entries.length) {
-                    const importButton = `<button class="btn" type="button" data-act="import">${historyIcon('upload')}<span>${getText('historyImportBackup')}</span></button>`;
+                    const importButton = `<button class="btn" type="button" data-act="import">${historyIcon('download')}<span>${getText('historyImportBackup')}</span></button>`;
                     return off
                         ? historyEmptyHTML('history-off', getText('historyEmptyOffTitle'), getText('historyEmptyOffHint'),
                             `<button class="btn btn-primary" type="button" data-act="toggle-auto">${getText('historyEnableAuto')}</button>${importButton}`)
@@ -4913,8 +4987,8 @@
                     + row(getText('historySetMax'), getText('historySetMaxDesc'), '<span class="h-set-value">1 MB</span>')
                     + row(getText('historySetUsage'), '', `<span class="h-set-value">${historyUsageText()}</span>`)
                     + `<div class="h-set-block"><div class="h-set-label">${getText('historySetBackup')}</div><div class="h-set-desc">${getText('historySetBackupDesc')}</div>`
-                    + `<div class="h-set-acts"><button class="btn" type="button" data-act="export"${count ? '' : ' disabled'}>${historyIcon('download')}<span>${getText('historyExport')}</span></button>`
-                    + `<button class="btn" type="button" data-act="import">${historyIcon('upload')}<span>${getText('historyImport')}</span></button></div>`
+                    + `<div class="h-set-acts"><button class="btn" type="button" data-act="export"${count ? '' : ' disabled'}>${historyIcon('upload')}<span>${getText('historyExport')}</span></button>`
+                    + `<button class="btn" type="button" data-act="import">${historyIcon('download')}<span>${getText('historyImport')}</span></button></div>`
                     + `<div class="h-set-note">${exported ? fillTemplate(getText('historyLastExport'), { when: exported }) : getText('historyNeverExported')}</div></div>`
                     + `<div class="h-set-block">${danger}</div></div>`;
             }
@@ -5319,12 +5393,14 @@
                 }
                 const view = outputView;
                 outputView = null;
+                // 导入的来源也存下：接着放进来的内容会把它清掉，撤销后再格式化、压缩时导出仍用原文件名
                 return {
                     input: document.getElementById('input').value,
                     output: nodes,
                     view,
                     json: currentJSON,
-                    error: activeJSONError
+                    error: activeJSONError,
+                    imported: importedInput
                 };
             }
 
@@ -5335,6 +5411,7 @@
                 document.getElementById('output').replaceChildren(snapshot.output);
                 outputView = snapshot.view;
                 currentJSON = snapshot.json;
+                importedInput = snapshot.imported;
                 if (snapshot.error) {
                     activeJSONError = snapshot.error;
                     markInputError(snapshot.error.info);
@@ -5512,15 +5589,16 @@
 
             // ---- 导出、导入 ----
 
-            // 下载链接放进 #history-control（和导入用的文件框一样）：link.click() 的点击会传到 document，
+            // 用 <a download> 下载，结果区的「导出」也用它。链接放进 host，不传时放进 body。
+            // 历史导出传 #history-control（和导入用的文件框一样）：link.click() 的点击会传到 document，
             // 放在 body 上会被当成点在历史以外，弹层跟着收起
-            function downloadHistoryFile(fileName, text) {
+            function downloadTextFile(fileName, text, host) {
                 const url = URL.createObjectURL(new Blob([text], { type: 'application/json' }));
                 const link = document.createElement('a');
                 link.href = url;
                 link.download = fileName;
                 link.hidden = true;
-                historyControl.appendChild(link);
+                (host || document.body).appendChild(link);
                 link.click();
                 link.remove();
                 setTimeout(() => URL.revokeObjectURL(url), 60000);
@@ -5530,7 +5608,7 @@
                 queueHistory(readHistoryExportRecords).then(records => {
                     const now = Date.now();
                     const fileName = historyExportFileName(now);
-                    downloadHistoryFile(fileName, JSON.stringify(buildHistoryExport(records, now), null, 2));
+                    downloadTextFile(fileName, JSON.stringify(buildHistoryExport(records, now), null, 2), historyControl);
                     historyPrefs.exportedAt = now;
                     writeHistoryPref('exported-at', new Date(now).toISOString());
                     renderHistory();
@@ -5984,6 +6062,272 @@
                 showHistoryPeek(historyState.peekId);
             }
             // ==== 历史记录界面结束 ====
+
+            // ==== 输入区导入文件、结果区导出文件 ====
+            // 读文件、下载和提示照历史记录的导入导出来写；放进输入框照 loadHistoryEntry：先存下原来的输入和结果，提示里可以撤销
+            // 10 MB 的缩进 JSON 从放进去到结果画出来约 6 秒（无头 Chrome、M3 实测），再大页面卡得太久，只能粘贴
+            const INPUT_IMPORT_MAX_BYTES = 10 * 1024 * 1024;
+            // 「正在导入」提示留到导入结束，由那时弹出的提示换掉：网络盘、云盘上读几 MB 要好几秒，默认 3 秒就没了，看着像没反应。
+            // 读取一直不结束时，到这个时长也收起
+            const INPUT_IMPORT_PROGRESS_MS = 2 * 60 * 1000;
+            const inputFileInput = document.getElementById('input-file');
+            const inputEditor = document.getElementById('inputEditor');
+            // 文件拖进输入区后，dragenter 比 dragleave 多出的次数：进出输入区里的子元素时两者成对出现，减到 0 才算拖出去了
+            let inputDragDepth = 0;
+
+            function chooseInputFile() {
+                inputFileInput.click();
+            }
+
+            // 和 prepareHistoryRecord 同一个口径：UTF-8 字节数超过 1 MB 不记入历史
+            function historyContentTooBig(content) {
+                return content.length > HISTORY_MAX_BYTES || historyByteSize(content) > HISTORY_MAX_BYTES;
+            }
+
+            // 历史开着时，「当前」标记按输入框现在的内容重算，用缓存的列表重画（不重读库）。「当前」只在打开历史时算过一次
+            function syncHistoryCurrentIfOpen() {
+                if (historyState.open) {
+                    updateHistoryCurrent();
+                    renderHistory();
+                }
+            }
+
+            // 按钮选的和拖进来的文件都走这里。不能导入时只提示，输入框不动
+            function importInputFiles(files) {
+                if (!files || !files.length) {
+                    return;
+                }
+                if (files.length > 1) {
+                    showToast(getText('importMultiple'), 'error');
+                    return;
+                }
+                const file = files[0];
+                if (file.size > INPUT_IMPORT_MAX_BYTES) {
+                    showToast(getText('importTooLarge'), 'error');
+                    return;
+                }
+                const big = file.size >= HISTORY_BIG_BYTES;
+                if (big) {
+                    showToast(fillTemplate(getText('importing'), { file: file.name }), '', INPUT_IMPORT_PROGRESS_MS);
+                }
+                const input = document.getElementById('input');
+                const before = input.value;
+                // 慢存储（网络盘等）上读得久：读完时输入框和开始读时一样才放进去。读的时候手动改过、载入了历史、清空了，
+                // 或者又导入了别的文件、先读完放进去了，都不再盖掉：撤销只有 5 秒、只能退一步，再盖一次，导入前的输入就找不回来了。
+                // 几个文件一起在读时，先读完的为准
+                const apply = text => {
+                    // 输入框还是上一次导入的内容、导入后没改过，这次读到的又和它一模一样（读得慢、看着没反应，又选了一次同一个文件）。
+                    // 粘贴、载入历史等改成一样的内容不算，走下面的提示（粘贴时「正在导入」还挂着，要靠它换掉）。比较前按输入框的规则把换行统一成 \n
+                    const sameAsImported = importedInput && importedInput.text === input.value && text.replace(/\r\n?/g, '\n') === input.value;
+                    // 又选的时候第一次已经读完放进去了（选择框开着时读完的）：文件名也一样、那条带「撤销」的提示还在，就什么也不做。
+                    // 再放一次会换上一条只能回到文件内容的撤销，导入前的输入就找不回来了。名字不同、内容碰巧一样的是另一个文件，照常放进去、换上它的名字
+                    if (sameAsImported && importedInput.name === file.name && document.querySelector('.toast.has-action')) {
+                        return;
+                    }
+                    if (input.value === before) {
+                        applyImportedInput(file.name, text);
+                        return;
+                    }
+                    // 又选的时候第一次还没读完，后读完的这次：什么也不说
+                    if (sameAsImported) {
+                        return;
+                    }
+                    // 带「撤销」的提示还在时不提示，免得把它顶掉
+                    if (!document.querySelector('.toast.has-action')) {
+                        showToast(fillTemplate(getText('importStale'), { file: file.name }), 'error');
+                    }
+                };
+                // 读失败、解不了码、是空文件：读的时候输入框已经改过（载入了历史、又导入了别的），页面上又有带「撤销」的提示时，
+                // 只记在控制台。这次本来也放不进去，提示一弹，那条撤销就被顶掉了。
+                // 读失败时页面在后台标签页：等切回来那一帧再提示。后台不画动画帧，现在弹，提示还没显示出来就到时收起了
+                const reportFailure = key => {
+                    if (document.hidden) {
+                        requestAnimationFrame(() => reportFailure(key));
+                        return;
+                    }
+                    if (input.value !== before && document.querySelector('.toast.has-action')) {
+                        console.warn('导入没成功，没有提示，免得顶掉撤销', file.name, key);
+                        return;
+                    }
+                    showToast(getText(key), 'error');
+                };
+                file.arrayBuffer().then(buffer => {
+                    let text;
+                    try {
+                        // 严格按 UTF-8 解码：file.text() 遇到解不了的字节会悄悄换成 �，GBK 等编码的中文读进来就全坏了。开头的 BOM 会被去掉
+                        text = new TextDecoder('utf-8', { fatal: true }).decode(buffer);
+                    } catch (_) {
+                        reportFailure('importNotText');
+                        return;
+                    }
+                    if (!text.trim()) {
+                        reportFailure('importEmpty');
+                        return;
+                    }
+                    if (big) {
+                        // 大文件格式化要几百毫秒到几秒：先让「正在导入」这一帧画出来再开始（同历史载入大记录）
+                        requestAnimationFrame(() => setTimeout(() => apply(text), 0));
+                    } else if (document.hidden) {
+                        // 等读取时切到了别的标签页：等切回来的那一帧再放进去（大文件上面也是这样）。后台不画动画帧，
+                        // 现在放进去，带「撤销」的提示还没显示出来，5 秒就过去了
+                        requestAnimationFrame(() => apply(text));
+                    } else {
+                        apply(text);
+                    }
+                }, error => {
+                    console.warn('文件读取失败', error);
+                    reportFailure('importReadFailed');
+                });
+            }
+
+            // 替换输入框的内容并立即格式化；不是合法 JSON 的照样放进去，结果区显示报错面板
+            function applyImportedInput(name, text) {
+                const snapshot = snapshotEditor();
+                const input = document.getElementById('input');
+                input.value = text;
+                refreshInputEditor();
+                updateInputInfo();
+                // 输入框会把 \r\n 换成 \n，记下的是放进去之后的内容
+                importedInput = { name, text: input.value };
+                let key = 'importDone';
+                if (formatJSON({ record: false }) && historyPrefs.enabled) {
+                    const content = input.value.trim();
+                    // 超过 1 MB 的不记。说明并进这条提示：单独弹一条会马上顶掉带「撤销」的提示
+                    if (historyContentTooBig(content)) {
+                        key = 'importDoneTooBig';
+                    } else {
+                        scheduleHistoryRecord(content, currentJSON);
+                    }
+                }
+                // 文件可以在历史开着时拖进来（拖放不会让历史收起）：「当前」标记跟着换到新内容；记入历史后还会再刷新一次
+                syncHistoryCurrentIfOpen();
+                showToast(fillTemplate(getText(key), { file: name }), 'success', HISTORY_UNDO_MS, {
+                    label: getText('historyUndo'),
+                    run: () => {
+                        restoreEditor(snapshot);
+                        // 点提示不收起历史，这时历史可能开着：「当前」标记回到导入前的内容
+                        syncHistoryCurrentIfOpen();
+                        showToast(getText('historyUndone'), 'success');
+                    }
+                });
+            }
+
+            // 结果由导入的文件得出时沿用原名（去掉扩展名，和之前导出时加上的 .formatted、.min），否则按导出的时间起名，
+            // 带时分秒，一天导出几次时浏览器不会在文件名后面加 (1)
+            function exportFileName(view, now) {
+                const kind = view.compact ? 'min' : 'formatted';
+                let base = '';
+                if (view.source) {
+                    const dot = view.source.lastIndexOf('.');
+                    base = (dot > 0 ? view.source.slice(0, dot) : view.source).replace(/\.(formatted|min)$/i, '');
+                }
+                if (base.trim()) {
+                    return `${base}.${kind}.json`;
+                }
+                const date = new Date(now);
+                const pad = n => String(n).padStart(2, '0');
+                const stamp = `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}-${pad(date.getHours())}${pad(date.getMinutes())}${pad(date.getSeconds())}`;
+                return `json-${view.compact ? 'minified' : 'formatted'}-${stamp}.json`;
+            }
+
+            // 导出的内容和「复制」拿到的一样，末尾补一个换行
+            function exportOutput() {
+                // 结果区空着、显示的是报错时，按没有结果处理
+                const text = outputCopyText();
+                if (text === null) {
+                    showToast(getText('toastExportEmpty'), 'error');
+                    return;
+                }
+                const fileName = exportFileName(outputView, Date.now());
+                downloadTextFile(fileName, text + '\n');
+                showToast(fillTemplate(getText('toastExported'), { file: fileName }), 'success');
+            }
+
+            inputFileInput.addEventListener('change', () => {
+                const files = Array.from(inputFileInput.files || []);
+                // 清掉选择，下次选同一个文件也能触发
+                inputFileInput.value = '';
+                importInputFiles(files);
+            });
+
+            // 手动改过输入就不再算导入的内容（格式化时也会比对，这里早点放掉最大 10 MB 的副本）
+            document.getElementById('input').addEventListener('input', () => {
+                importedInput = null;
+            });
+
+            // 拖的是文件时才接管；拖文字照旧交给浏览器，插进输入框
+            function isFileDrag(event) {
+                const types = event.dataTransfer && event.dataTransfer.types;
+                return !!types && Array.prototype.indexOf.call(types, 'Files') !== -1;
+            }
+
+            function endInputDrag() {
+                inputDragDepth = 0;
+                inputEditor.classList.remove('is-dropping');
+            }
+
+            inputEditor.addEventListener('dragenter', event => {
+                if (!isFileDrag(event)) {
+                    return;
+                }
+                event.preventDefault();
+                inputDragDepth++;
+                inputEditor.classList.add('is-dropping');
+            });
+
+            // 被下面的兜底收起过、人还拖着文件停在输入区上时，靠 dragover 重新显示
+            inputEditor.addEventListener('dragover', event => {
+                if (!isFileDrag(event)) {
+                    return;
+                }
+                event.preventDefault();
+                event.dataTransfer.dropEffect = 'copy';
+                inputDragDepth = Math.max(inputDragDepth, 1);
+                inputEditor.classList.add('is-dropping');
+            });
+
+            inputEditor.addEventListener('dragleave', event => {
+                if (!isFileDrag(event)) {
+                    return;
+                }
+                inputDragDepth = Math.max(0, inputDragDepth - 1);
+                if (!inputDragDepth) {
+                    inputEditor.classList.remove('is-dropping');
+                }
+            });
+
+            inputEditor.addEventListener('drop', event => {
+                if (!isFileDrag(event)) {
+                    return;
+                }
+                event.preventDefault();
+                endInputDrag();
+                importInputFiles(event.dataTransfer.files);
+            });
+
+            // 文件拖到页面其他地方：拦下、不导入，免得浏览器打开这个文件、把页面换掉
+            window.addEventListener('dragover', event => {
+                if (isFileDrag(event) && !inputEditor.contains(event.target)) {
+                    event.preventDefault();
+                    event.dataTransfer.dropEffect = 'none';
+                }
+            });
+
+            window.addEventListener('drop', event => {
+                if (isFileDrag(event) && !inputEditor.contains(event.target)) {
+                    event.preventDefault();
+                    endInputDrag();
+                }
+            });
+
+            // 兜底：按规范，取消拖动（如按 Esc）时浏览器会在当前元素上发 dragleave；万一没发，不透明的提示会一直盖着输入框。
+            // 拖动期间页面收不到鼠标、键盘事件，收到了就说明拖动已经结束
+            ['pointermove', 'pointerdown', 'keydown'].forEach(type => window.addEventListener(type, () => {
+                if (inputDragDepth) {
+                    endInputDrag();
+                }
+            }, { capture: true, passive: true }));
+            // ==== 导入导出结束 ====
 
             // 布局配置。宽度按 macOS 系统字体在 Chrome 里实测（2026-12-03），工具栏按组整体换行、组内不换行：
             //   面板最小宽度 = 最宽一组按钮 + 工具栏左右内边距(12*2) + 面板边框(1*2)
@@ -6484,6 +6828,7 @@
                     btnValidate: '验证',
                     btnCopyInput: '复制',
                     btnClearInput: '清空',
+                    btnImport: '导入…',
                     toggleCollapseBtn: '全部收起',
                     toggleExpandBtn: '全部展开',
                     labelIndent: '缩进',
@@ -6492,11 +6837,25 @@
                     optIndentTab: 'Tab',
                     btnCopyOutput: '复制',
                     btnClearOutput: '清空',
+                    btnExport: '导出',
                     inputPlaceholder: '在此粘贴需要格式化的 JSON...',
                     toastCopySuccess: '已复制到剪贴板',
                     toastCopyEmpty: '没有可复制的内容',
                     toastClearSuccess: '已清空输入内容',
                     toastClearEmpty: '没有可清空的内容',
+                    toastExportEmpty: '没有可导出的内容',
+                    toastExported: '已导出 {file}',
+                    dropHint: '松开以导入文件',
+                    dropHintSub: '.json 或 .txt，10 MB 以内',
+                    importing: '正在导入 {file}…',
+                    importDone: '已导入 {file}',
+                    importDoneTooBig: '已导入 {file}；超过 1 MB，没有记入历史',
+                    importMultiple: '一次只能导入一个文件',
+                    importTooLarge: '文件超过 10 MB，没有导入',
+                    importNotText: '这个文件不是 UTF-8 文本，没有导入',
+                    importEmpty: '文件是空的，没有导入',
+                    importReadFailed: '文件读不出来，没有导入',
+                    importStale: '读完 {file} 时输入框已经改过，没有导入',
                     toastFillExample: '已填充示例数据',
                     toastInputEmpty: '请输入 JSON',
                     toastJsonError: 'JSON 格式错误：',
@@ -6628,6 +6987,7 @@
                     historyAutoOff: '已关闭自动记录，已有记录保留',
                     historyTooBig: '超过 1 MB，没有记入历史',
                     historyIntro: '已记入历史，只存在这台设备的浏览器里，可在历史设置里关闭',
+                    historyIntroAppend: '{message}；{intro}',
                     historyStoreFailed: '历史记录没能保存',
                     historyReadFailed: '这条记录读不出来',
                     historyCopyFailed: '复制失败'
@@ -6641,6 +7001,7 @@
                     btnValidate: 'Validate',
                     btnCopyInput: 'Copy',
                     btnClearInput: 'Clear',
+                    btnImport: 'Import…',
                     toggleCollapseBtn: 'Collapse All',
                     toggleExpandBtn: 'Expand All',
                     labelIndent: 'Indent',
@@ -6649,11 +7010,25 @@
                     optIndentTab: 'Tab',
                     btnCopyOutput: 'Copy',
                     btnClearOutput: 'Clear',
+                    btnExport: 'Export',
                     inputPlaceholder: 'Paste JSON here...',
                     toastCopySuccess: 'Copied to clipboard!',
                     toastCopyEmpty: 'Nothing to copy',
                     toastClearSuccess: 'Input cleared',
                     toastClearEmpty: 'Nothing to clear',
+                    toastExportEmpty: 'Nothing to export',
+                    toastExported: 'Exported {file}',
+                    dropHint: 'Drop to import',
+                    dropHintSub: '.json or .txt, up to 10 MB',
+                    importing: 'Importing {file}…',
+                    importDone: 'Imported {file}',
+                    importDoneTooBig: 'Imported {file}; over 1 MB, so it wasn’t saved to history',
+                    importMultiple: 'You can import one file at a time',
+                    importTooLarge: 'The file is over 10 MB, so it wasn’t imported',
+                    importNotText: 'This file isn’t UTF-8 text, so it wasn’t imported',
+                    importEmpty: 'The file is empty, so it wasn’t imported',
+                    importReadFailed: 'Couldn’t read the file, so it wasn’t imported',
+                    importStale: 'The input changed while {file} was loading, so it wasn’t imported',
                     toastFillExample: 'Example data filled',
                     toastInputEmpty: 'Please enter JSON',
                     toastJsonError: 'Invalid JSON: ',
@@ -6795,6 +7170,7 @@
                     historyAutoOff: 'Auto-save turned off. Existing entries are kept.',
                     historyTooBig: 'Over 1 MB, so it wasn’t saved to history',
                     historyIntro: 'Saved to history, only in this browser on this device. You can turn this off in History settings.',
+                    historyIntroAppend: '{message}. {intro}',
                     historyStoreFailed: 'Couldn’t save history',
                     historyReadFailed: 'Couldn’t read this entry',
                     historyCopyFailed: 'Couldn’t copy'
