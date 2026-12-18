@@ -1607,7 +1607,9 @@
             margin-top: 1px;
         }
 
-        .h-row.is-hover {
+        /* 预览卡对应的那一行：鼠标在列表里时底色只跟鼠标走，移到卡片或标题栏上才标出这一行；键盘移到的那一行一直标出 */
+        .h-list:not(:hover) > .h-row.is-hover,
+        .h-row.is-hover:has(:focus-visible) {
             background: color-mix(in srgb, var(--text) 4.5%, transparent);
         }
 
@@ -1735,14 +1737,14 @@
         }
 
         .h-row:hover .h-acts,
-        .h-row.is-hover .h-acts,
+        .h-list:not(:hover) > .h-row.is-hover .h-acts,
         .h-row:focus-within .h-acts {
             display: flex;
         }
 
         /* 只在后面跟着复制、删除的行里换掉时间：iPad 这类触屏点过 ⋯ 后 :hover 会留在那一行，焦点也会回到 ⋯，时间不能跟着消失 */
         .h-row:hover .h-time:has(+ .h-acts),
-        .h-row.is-hover .h-time:has(+ .h-acts),
+        .h-list:not(:hover) > .h-row.is-hover .h-time:has(+ .h-acts),
         .h-row:focus-within .h-time:has(+ .h-acts) {
             display: none;
         }
