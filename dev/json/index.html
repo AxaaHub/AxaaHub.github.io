@@ -4051,6 +4051,8 @@
             const HISTORY_PEEK_LINE_HEIGHT = 19;
             // 判断鼠标是不是朝预览卡移动时，卡片上、下、左三边各放宽这么多像素
             const HISTORY_PEEK_AIM_MARGIN = 40;
+            // 移动还不满一段、方向看不准时，按实际方向可能偏出这么多像素来算
+            const HISTORY_PEEK_AIM_SLACK = 4;
             const HISTORY_PREVIEW_CHARS = 160;
             const HISTORY_LIMITS = [20, 50, 100];
             const HISTORY_DEFAULT_LIMIT = 50;
@@ -4386,6 +4388,18 @@
                 const corner = { x: card.right, y: bottom };
                 return historyPointInTriangle(point, prev, { x: card.right, y: card.top - HISTORY_PEEK_AIM_MARGIN }, corner)
                     || historyPointInTriangle(point, prev, corner, { x: card.left - HISTORY_PEEK_AIM_MARGIN, y: bottom });
+            }
+
+            // 移动还不满一段、方向看不准时用：坐标是整数、手也会抖，实际方向可能偏出 HISTORY_PEEK_AIM_SLACK 像素。
+            // 偏到头仍不在卡片的方向范围里（比如基本竖直地上下换行）才算明确不是去卡片。角度从正左方起算，向上为正
+            function isHistoryMaybeAimingAtCard(point, prev, card) {
+                const angle = (x, y) => Math.atan2(prev.y - y, prev.x - x);
+                const bottom = card.bottom + HISTORY_PEEK_AIM_MARGIN;
+                const high = angle(card.right, card.top - HISTORY_PEEK_AIM_MARGIN);
+                const low = Math.min(angle(card.right, bottom), angle(card.left - HISTORY_PEEK_AIM_MARGIN, bottom));
+                const at = angle(point.x, point.y);
+                const loose = Math.atan2(HISTORY_PEEK_AIM_SLACK, Math.hypot(point.x - prev.x, point.y - prev.y));
+                return at <= high + loose && at >= low - loose;
             }
             // ==== 历史记录纯函数结束 ====
 
@@ -4725,7 +4739,7 @@
             const HISTORY_PEEK_AIM_LEAVE_DELAY = 600;
             // 朝预览卡移动、路过别的行时先不切换；停下这么久（或偏离方向）再切到鼠标所在的行
             const HISTORY_PEEK_AIM_DELAY = 150;
-            // 移动满这么多像素才判断一次方向
+            // 移动满这么多像素才按方向判断；没满时只有明显不是去卡片才切换
             const HISTORY_PEEK_AIM_STEP = 20;
             // 代码区滚到离底部不到这么多像素时追加下一批
             const HISTORY_PEEK_MORE_PX = 400;
@@ -5860,9 +5874,12 @@
                         return;
                     }
                     const card = historyPeek.hidden ? null : historyPeek.getBoundingClientRect();
-                    // 坐标是整数，慢慢移动时两次事件只差一两个像素，看不准方向：移动满一段再判断，没满时留着上次判断的位置
+                    // 坐标是整数，慢慢移动时两次事件只差一两个像素，看不准方向：移动满一段再判断，没满时留着上次判断的位置；
+                    // 没满时只有明显不是去卡片（比如基本竖直地上下换行）才立刻切换
                     const near = moved && prev && Math.hypot(point.x - prev.x, point.y - prev.y) < HISTORY_PEEK_AIM_STEP;
-                    const aiming = moved && prev && card && (near || isHistoryAimingAtCard(point, prev, card));
+                    const aiming = moved && prev && card && (near
+                        ? isHistoryMaybeAimingAtCard(point, prev, card)
+                        : isHistoryAimingAtCard(point, prev, card));
                     if (!aiming) {
                         showHistoryPeek(id);
                         return;
